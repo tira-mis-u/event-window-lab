@@ -45,11 +45,12 @@ body{
 /* ---------------- windows ---------------- */
 .win{position:absolute;display:flex;flex-direction:column;background:var(--win-bg);
   border:1px solid #6f7276;box-shadow:0 18px 48px rgba(0,0,0,.5),0 2px 6px rgba(0,0,0,.4);
-  border-radius:6px;overflow:hidden;min-width:420px;min-height:260px}
+  border-radius:6px;overflow:hidden;min-width:min(420px,calc(100vw - 10px));
+  min-height:min(260px,calc(100vh - 60px))}
 .win.inactive{box-shadow:0 8px 22px rgba(0,0,0,.35)}
 .win.max{left:0!important;top:0!important;width:100%!important;height:calc(100% - 40px)!important;border-radius:0}
 .titlebar{height:30px;display:flex;align-items:center;gap:8px;padding:0 0 0 9px;background:var(--win-bg);
-  border-bottom:1px solid #e6e6e6;cursor:default;flex:0 0 auto}
+  border-bottom:1px solid #e6e6e6;cursor:default;flex:0 0 auto;user-select:none}
 .win.inactive .titlebar{color:#7a7a7a}
 .titlebar .ticon{width:16px;height:16px;display:flex;align-items:center;justify-content:center}
 .titlebar .ticon svg{width:16px;height:16px}
@@ -108,6 +109,7 @@ body{
 .lv-th:hover{background:linear-gradient(#f2f8ff,#dfeaf6)}
 .lv-rows{flex:1;overflow:auto;background:#fff;position:relative}
 .lv-row{display:flex;height:20px;align-items:center;font-size:12px;white-space:nowrap}
+.lv-row.hit{outline:1px solid #f0a30a;outline-offset:-1px;background:#fff8e6}
 .lv-row:nth-child(even){background:#fafcff}
 .lv-row:hover{background:#eef6fd}
 .lv-row.sel{background:var(--sel)!important;outline:1px solid var(--sel-border);outline-offset:-1px}
@@ -306,17 +308,24 @@ body{
 #taskbar{position:absolute;left:0;right:0;bottom:0;height:40px;background:rgba(16,26,40,.86);
   backdrop-filter:blur(12px);display:flex;align-items:center;gap:6px;padding:0 6px;z-index:200;
   border-top:1px solid rgba(255,255,255,.08)}
-.tb-start{width:40px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:3px}
+.tb-start{width:40px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:3px;flex:0 0 auto}
+/* the strip of open-window buttons: ONE row, clipped to the 40px bar, scrolls if it must */
+.tb-items{display:flex;align-items:center;gap:4px;height:100%;flex:0 1 auto;min-width:0;
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none}
+.tb-items::-webkit-scrollbar{height:0;width:0}
 .tb-start:hover{background:rgba(255,255,255,.12)}
 .tb-start svg{width:19px;height:19px}
 .tb-app{height:32px;display:flex;align-items:center;gap:7px;padding:0 10px;border-radius:3px;color:#eaf1f8;
-  font-size:11.5px;max-width:190px;position:relative}
+  font-size:11.5px;max-width:190px;min-width:56px;flex:0 1 auto;position:relative;overflow:hidden;
+  cursor:default;user-select:none}
 .tb-app:hover{background:rgba(255,255,255,.12)}
 .tb-app.active{background:rgba(255,255,255,.18)}
 .tb-app.active::after{content:"";position:absolute;bottom:0;left:12px;right:12px;height:2px;background:#5ab0ff;border-radius:2px}
-.tb-app .tname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb-app.min{color:#aebdcb}
+.tb-app.min:hover{color:#eaf1f8}
+.tb-app .tname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .tb-app svg{width:15px;height:15px;flex:0 0 15px}
-.tb-spacer{flex:1}
+.tb-spacer{flex:1 1 auto;min-width:8px}
 .tb-tray{display:flex;align-items:center;gap:10px;color:#dfe8f2;font-size:11.5px;padding-right:4px}
 .tb-tray .probe{width:7px;height:7px;border-radius:50%;background:#43d675;box-shadow:0 0 7px #43d675}
 
