@@ -639,6 +639,88 @@ def m_10016(d, s):
     )
 
 
+# ---------------------------------------------------------------- EventData normalisation
+_POS_RE = re.compile(r"^Data(\d*)$")
+
+
+def _scalar(v):
+    """A value coming from an unnamed <Data> element can arrive as a list,
+    a {'#text': [...]} dict, or a JSON / Python-repr *string* of either.
+    pyevtx likes all three depending on the file, so unwrap them."""
+    if isinstance(v, (list, tuple)):
+        return [_scalar(x) for x in v]
+    if isinstance(v, dict):
+        if "#text" in v:
+            return _scalar(v["#text"])
+        return ""
+    if isinstance(v, str):
+        t = v.strip()
+        if len(t) > 1 and t[0] in "[{" and t[-1] in "]}":
+            import ast
+            import json as _json
+            for loader in (_json.loads, ast.literal_eval):
+                try:
+                    return _scalar(loader(t))
+                except Exception:
+                    pass
+        return v
+    return v if v is not None else ""
+
+
+def norm_eventdata(data):
+    """Flatten unnamed <Data> arrays into Data, Data2, Data3, ... so no raw JSON like
+    {"#text": [...]} ever reaches the UI. Named EventData fields are left untouched."""
+    if not isinstance(data, dict) or not data:
+        return data or {}
+    out = {}
+    pos = []
+    for k, v in data.items():
+        if k == "#attributes":
+            continue
+        if isinstance(v, dict):
+            nm = (v.get("#attributes") or {}).get("Name") if isinstance(v.get("#attributes"), dict) else None
+            if nm:
+                out[str(nm)] = str(v.get("#text", ""))
+                continue
+        val = _scalar(v)
+        if isinstance(val, list):
+            pos.extend("" if x is None else str(x) for x in val)
+        else:
+            out[k] = "" if val is None else str(val)
+    if not pos:
+        return out
+    merged = {}
+    for i, v in enumerate(pos):
+        merged["Data" if i == 0 else "Data%d" % (i + 1)] = v
+    for k, v in out.items():
+        if not _POS_RE.match(k):
+            merged[k] = v
+    return merged
+
+
+# ---------------------------------------------------------------- Event Viewer fallback text
+def fallback(eid, prov, data):
+    """What the real Event Viewer shows when the provider's message table is missing:
+    the standard disclaimer + the insert strings, one per line (never raw JSON)."""
+    d = norm_eventdata(data or {})
+    lines = []
+    for k, v in d.items():
+        if k in ("Binary", "#attributes") or v == "":
+            continue
+        lines.append(v if _POS_RE.match(k) else "%s: %s" % (k, v))
+    body = "\n".join(lines)
+    txt = (
+        "The description for Event ID %s from source %s cannot be found. "
+        "Either the component that raises this event is not installed on your local computer "
+        "or the installation is corrupted. You can install or repair the component on the local computer.\n\n"
+        "If the event originated on another computer, the display information had to be saved with the event.\n\n"
+        "The following information was included with the event:\n\n%s" % (eid, prov or "unknown", body)
+    )
+    if body:
+        txt += "\n\nThe message resource is present but the message was not found in the message table"
+    return txt.strip()
+
+
 def fill_placeholders(txt, data):
     """Windows leaves %1..%n in templates and substitutes EventData in order."""
     d = data or {}
@@ -653,7 +735,7 @@ def fill_placeholders(txt, data):
 
 
 def _build(eid, prov, chan, data, sysinfo):
-    d = data or {}
+    d = norm_eventdata(data)
     s = sysinfo or {}
     try:
         if "Sysmon" in (prov or ""):
@@ -708,12 +790,8 @@ def _build(eid, prov, chan, data, sysinfo):
             return m_appexp500(d, s)
     except Exception:
         pass
-    # generic fallback (still informative)
-    fields = "\n".join(f"{k}: {v}" for k, v in d.items() if k != "#attributes" and k != "Binary")
-    head = f"Event {eid} — {prov or 'unknown provider'}"
-    if chan:
-        head += f"  [{chan}]"
-    return head + ("\n\n" + fields if fields else "")
+    # no template for this provider/Event ID -> build() emits the Windows-style text
+    return None
 
 
 def xml_for(ev):
@@ -740,23 +818,19 @@ def xml_for(ev):
         "  </System>",
         "  <EventData>",
     ]
-    for k, v in (ev.get("data") or {}).items():
-        parts.append(f'    <Data Name="{escape(str(k))}">{escape(str(v))}</Data>')
+    for k, v in norm_eventdata(ev.get("data") or {}).items():
+        if _POS_RE.match(str(k)):
+            parts.append(f"    <Data>{escape(str(v))}</Data>")
+        else:
+            parts.append(f'    <Data Name="{escape(str(k))}">{escape(str(v))}</Data>')
     parts += ["  </EventData>", "</Event>"]
     return "\r\n".join(parts)
 
 
 def build(eid, prov, chan, data, sysinfo):
-    txt = _build(eid, prov, chan, data, sysinfo) or ""
-    txt = fill_placeholders(txt, data)
+    d = norm_eventdata(data)
+    txt = _build(eid, prov, chan, d, sysinfo) or ""
+    txt = fill_placeholders(txt, d)
     if txt.strip():
         return txt
-    src = prov or "unknown"
-    return (
-        "The description for Event ID %s from source %s cannot be found. "
-        "Either the component that raises this event is not installed on your local computer "
-        "or the installation is corrupted. You can install or repair the component on the local computer.\n\n"
-        "If the event originated on another computer, the display information had to be saved with the event.\n\n"
-        "The following information was included with the event:\n\n%s"
-        % (eid, src, "\n".join("%s: %s" % (k, v) for k, v in (data or {}).items() if k != "#attributes"))
-    ).strip()
+    return fallback(eid, prov, d)

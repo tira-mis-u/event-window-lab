@@ -85,7 +85,7 @@ class Store:
             "Task": task, "Keywords": kw,
             "Computer": comp,
             "ProcessId": pid, "ThreadId": tid, "UserId": uid, "Version": ver,
-            "data": data,
+            "data": messages.norm_eventdata(data),
         })
 
     def events(self, fid):

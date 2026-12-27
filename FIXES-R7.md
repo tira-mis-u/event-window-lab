@@ -42,7 +42,30 @@ Kết quả cuối (v24): **41 + 30 check PASS, 0 FAIL, 0 warning, 0 console err
 | 16 | "Mở tất cả" 278 bài dựng 1.567 câu hỏi trong 1 nhịp → treo tab ~1,5 s | Dựng theo lô 12 bài/frame, nút hiện tiến độ `Đang mở 24/278…` |
 | 17 | Taskbar nút bị cắt chữ mà không có tooltip | `title` đầy đủ + `(đang thu nhỏ)` |
 
-## 5. Cách tự kiểm lại
+## 5. EventData thô `{"#text": [...]}` lọt ra UI (v24 → v25)
+
+**Hiện tượng:** event 1040 của `Microsoft-Windows-Security-SPP` / `MsiInstaller` hiện nguyên chuỗi
+`Data: {"#text": ["55c92734-…", "e838d943-…"]}` — không giống Event Viewer thật.
+
+**Nguyên nhân gốc:** pyevtx trả `<EventData>` không tên dưới 3 dạng khác nhau (list, `{"#text": …}` dict,
+hoặc *chuỗi JSON* của chúng). `tools/parse.py` chỉ xử lý dict một lớp rồi `json.dumps` → chuỗi JSON thô
+được lưu vào `data`, và `messages._build()` in thẳng ra. Ảnh hưởng **396/37.364 event (1,06%)**.
+
+**Vá:**
+- `server/messages.py`: thêm `norm_eventdata()` — bóc mọi lớp (`#text`, list, JSON/Python-repr string)
+  thành `Data`, `Data2`, `Data3`… giữ nguyên các field có tên; `xml_for()` in `<Data>` không kèm
+  `Name="Data2"` sai.
+- Bỏ fallback tự chế `Event 1040 — MsiInstaller [Application]`; `build()` giờ trả đúng câu của Windows:
+  “The description for Event ID … cannot be found …” + danh sách chuỗi chèn, mỗi giá trị một dòng,
+  kết bằng “The message resource is present but the message was not found in the message table”.
+- `server/store.py`: chuẩn hoá khi load (index cũ vẫn dùng được, không phải parse lại).
+- `tools/parse.py`: chuẩn hoá ngay lúc parse (dùng chung `norm_eventdata`) → index build trên Render sạch.
+- `static/index.html` + `server/app.py`: v24 → v25.
+
+**Kiểm:** quét đủ 37.364 event → `msg` thô: 0, `data` thô: 0; 3 bộ audit + verify_missions vẫn 0 FAIL.
+Ảnh: `tools/audit/msg-fix-after.png`.
+
+## 6. Cách tự kiểm lại
 
 ```bash
 cd evtx-lab && PORT=8099 ./start.sh          # cửa sổ 1

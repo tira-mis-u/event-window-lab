@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Parse all EVTX files in the lab into compact JSON + index metadata."""
 import json, os, re, hashlib, sys, collections
+import sys as _sys
+_sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from server.messages import norm_eventdata  # single source of truth for EventData shape
 from evtx import PyEvtxParser
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # .../lab
@@ -64,6 +67,7 @@ def main():
                     clean[k] = "" if v is None else str(v)
                 if "Data" in clean and len(clean) <= 3:  # unnamed <Data> array
                     clean = {"Data": clean["Data"]}
+                clean = norm_eventdata(clean)  # -> Data, Data2, ... (never raw JSON strings)
                 prov = sysd.get("Provider") or {}
                 pname = attrs(prov).get("Name") or attrs(prov).get("EventSourceName") or ""
                 t = attrs(sysd.get("TimeCreated")).get("SystemTime", "")
