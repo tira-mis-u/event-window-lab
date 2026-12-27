@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""evtx_dump (lab) — dump .evtx records for the Linux shell.
+
+Default: one flat JSON object per line (JSONL) -> pipes straight into jq / grep / awk.
+
+  evtx_dump "evtx/Execution/x.evtx"            # JSONL (flat schema)
+  evtx_dump "evtx/Execution/*.evtx" -n 20      # glob + limit
+  evtx_dump --native "…/x.evtx"                 # raw pyevtx shape (.Event.System.EventID)
+  evtx_dump --xml "…/x.evtx"                    # XML records
+
+Flat record: {Timestamp, Computer, Channel, Provider, EventID, Level, RecordID, EventData{}}
+"""
+import argparse
+import json
+import sys
+
+sys.path.insert(0, __file__.rsplit("/", 1)[0])
+from _lab_evtx import expand, flat, iter_flat  # noqa: E402
+
+from evtx import PyEvtxParser  # noqa: E402
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        prog="evtx_dump",
+        description="Dump .evtx records as JSONL (default), raw pyevtx JSON, or XML.",
+        epilog='ví dụ:  evtx_dump "evtx/Execution/*.evtx" | jq -r .EventID | sort | uniq -c',
+    )
+    ap.add_argument("path", nargs="+", help="one or more .evtx files (globs allowed)")
+    ap.add_argument("-n", "--limit", type=int, default=0, help="max records")
+    ap.add_argument("-r", "--record", type=int, default=None, help="only this EventRecordID")
+    ap.add_argument("-x", "--xml", action="store_true", help="emit XML records")
+    ap.add_argument("--native", action="store_true", help="emit the raw pyevtx JSON shape")
+    ap.add_argument("-j", "--json", "--jsonl", dest="json", action="store_true",
+                    help="emit JSONL (the default)")
+    ap.add_argument("--fields", default=None, help="only these EventData fields (comma separated)")
+    a = ap.parse_args()
+
+    if a.xml or a.native:
+        paths = expand(a.path)
+        if not paths:
+            print(f"evtx_dump: no such file: {' '.join(a.path)}", file=sys.stderr)
+            sys.exit(1)
+        n = 0
+        try:
+            for path in paths:
+                parser = PyEvtxParser(path)
+                if a.xml:
+                    for rec in parser.records():
+                        if a.record is not None and rec.get("event_record_id") != a.record:
+                            continue
+                        sys.stdout.write(rec["data"].rstrip() + "\n")
+                        n += 1
+                        if a.limit and n >= a.limit:
+                            break
+                else:
+                    for rec in parser.records_json():
+                        if a.record is not None and rec.get("event_record_id") != a.record:
+                            continue
+                        sys.stdout.write(rec["data"].strip() + "\n")
+                        n += 1
+                        if a.limit and n >= a.limit:
+                            break
+                if a.limit and n >= a.limit:
+                    break
+        except BrokenPipeError:
+            pass
+        if n == 0:
+            print("evtx_dump: no records (or file has no parseable records)", file=sys.stderr)
+        return
+
+    want = [f.strip() for f in a.fields.split(",")] if a.fields else None
+    n = 0
+    try:
+        for _path, rec in iter_flat(a.path, limit=0):
+            if a.record is not None and rec.get("RecordID") != a.record:
+                continue
+            if want and isinstance(rec.get("EventData"), dict):
+                rec["EventData"] = {k: v for k, v in rec["EventData"].items() if k in want}
+            sys.stdout.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            n += 1
+            if a.limit and n >= a.limit:
+                break
+    except BrokenPipeError:
+        pass
+    if n == 0:
+        print("evtx_dump: no records (or file has no parseable records)", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

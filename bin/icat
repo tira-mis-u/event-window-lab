@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""icat (Sleuth Kit placeholder for the lab).
+
+The lab dataset is **EVTX-only** — there is no disk/raw image mounted, so the Sleuth Kit
+toolchain has nothing to carve.  Kept here so the command exists and tells you the truth
+instead of pretending to work.
+"""
+import sys
+
+print("""icat: no disk image in this lab.
+
+  Dataset này là log Windows (.evtx), không có ảnh đĩa. Nếu có image thật, quy trình quen thuộc là:
+      mmls disk.img            -> bảng partition
+      fsstat -o <offset> disk.img
+      fls -r -o <offset> disk.img
+      icat -o <offset> disk.img <inode> > file.bin
+  Với lab này, hãy dùng: file / strings / xxd trên .evtx, hoặc
+      evtx_dump "evtx/<folder>/*.evtx" | jq -r .EventID | sort | uniq -c""", file=sys.stderr)
+sys.exit(2)

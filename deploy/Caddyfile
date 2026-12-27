@@ -1,0 +1,8 @@
+# HTTPS tự động + basic auth. Caddy sẽ xin cert Let's Encrypt nếu LAB_DOMAIN là domain thật.
+{$LAB_DOMAIN:localhost} {
+	basic_auth {
+		{$LAB_USER:lab} {$LAB_HASH}
+	}
+	encode zstd gzip
+	reverse_proxy lab:8099
+}

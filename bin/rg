@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""rg (ripgrep-compatible subset for the lab shell) — search text or piped output.
+
+  rg -i lsass                       # stdin (typical: evtx_dump … | rg -i lsass)
+  rg -n -C 1 "EventID\": 1102" work/out.jsonl
+  rg -v -c mimikatz | cat
+Flags: -i --ignore-case, -v --invert-match, -n --line-number, -c --count,
+       -l --files-with-matches, -F --fixed-strings, -w --word-regexp,
+       -A/-B/-C N (context), -m N (max matches per file), -E (extended regex, on by default)
+"""
+import os
+import re
+import sys
+
+
+def main(argv):
+    pat, files = None, []
+    icase = invert = line_no = count = files_only = fixed = word = False
+    ctx_after = ctx_before = ctx = 0
+    maxm = 0
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-i", "--ignore-case"):
+            icase = True
+        elif a in ("-v", "--invert-match"):
+            invert = True
+        elif a in ("-n", "--line-number"):
+            line_no = True
+        elif a in ("-c", "--count"):
+            count = True
+        elif a in ("-l", "--files-with-matches"):
+            files_only = True
+        elif a in ("-F", "--fixed-strings"):
+            fixed = True
+        elif a in ("-w", "--word-regexp"):
+            word = True
+        elif a in ("-E", "--extended-regexp"):
+            pass
+        elif a in ("-C", "--context") and i + 1 < len(argv):
+            ctx = int(argv[i + 1]); i += 1
+        elif a in ("-A", "--after-context") and i + 1 < len(argv):
+            ctx_after = int(argv[i + 1]); i += 1
+        elif a in ("-B", "--before-context") and i + 1 < len(argv):
+            ctx_before = int(argv[i + 1]); i += 1
+        elif a in ("-m", "--max-count") and i + 1 < len(argv):
+            maxm = int(argv[i + 1]); i += 1
+        elif a in ("--color", "--colour") and i + 1 < len(argv):
+            i += 1
+        elif a.startswith("--color="):
+            pass
+        elif a in ("-h", "--help"):
+            print(__doc__)
+            return 0
+        elif a == "--":
+            files.extend(argv[i + 1:]); break
+        elif a.startswith("-") and len(a) > 1 and not a.startswith("--"):
+            for ch in a[1:]:
+                if ch == "i": icase = True
+                elif ch == "v": invert = True
+                elif ch == "n": line_no = True
+                elif ch == "c": count = True
+                elif ch == "l": files_only = True
+                elif ch == "F": fixed = True
+                elif ch == "w": word = True
+                else:
+                    print(f"rg: unsupported flag -{ch} (lab subset)", file=sys.stderr)
+                    return 2
+        elif pat is None:
+            pat = a
+        else:
+            files.append(a)
+        i += 1
+
+    if pat is None:
+        print(__doc__)
+        return 2
+    try:
+        rx = re.compile(re.escape(pat) if fixed else pat, re.I if icase else 0)
+        if word:
+            rx = re.compile(r"\b(?:" + (re.escape(pat) if fixed else pat) + r")\b", re.I if icase else 0)
+    except re.error as ex:
+        print(f"rg: regex parse error: {ex}", file=sys.stderr)
+        return 2
+
+    if ctx:
+        ctx_before = ctx_after = ctx
+
+    total = 0
+    sources = []
+    if files:
+        for f in files:
+            if os.path.isdir(f):
+                for root, _dirs, names in os.walk(f):
+                    for n in sorted(names):
+                        sources.append(os.path.join(root, n))
+            else:
+                sources.append(f)
+    else:
+        sources = [None]
+
+    for src in sources:
+        try:
+            text = sys.stdin.read() if src is None else open(src, "r", errors="replace").read()
+        except OSError as ex:
+            print(f"rg: {src}: {ex}", file=sys.stderr)
+            continue
+        lines = text.split("\n")
+        hits = 0
+        for idx, line in enumerate(lines):
+            if bool(rx.search(line)) == (not invert):
+                continue
+            hits += 1
+            total += 1
+            if files_only:
+                print(src)
+                break
+            if count:
+                continue
+            prefix = ""
+            if src is not None:
+                prefix = f"{src}:" if line_no or True else ""
+            if ctx:
+                lo, hi = max(0, idx - ctx_before), min(len(lines), idx + ctx_after + 1)
+                for j in range(lo, hi):
+                    mark = ":" if j == idx else "-"
+                    sys.stdout.write((prefix.replace(":", mark) + str(j + 1) + mark) + lines[j] + "\n")
+            else:
+                sys.stdout.write((prefix + str(idx + 1) + ":" if line_no else prefix) + line + "\n")
+            if maxm and hits >= maxm:
+                break
+        if count:
+            print(f"{src}:{hits}" if src is not None else hits)
+    return 0 if total else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,91 @@
+/* CLI Cheatsheet — 4 nhóm tư duy: Đổ dữ liệu → Lọc → Gom nhóm/Đếm → Giải mã/Soi byte.
+   Dữ liệu nằm ở /api/cheatsheet (lab/data/cheatsheet.json) để tools/verify_cli.py
+   kiểm tra đúng những lệnh đang hiển thị ở đây. */
+let CHEATSHEET = [];
+
+async function openCheatsheet() {
+  if (WM.exists('cheat')) { WM.focus('cheat'); return; }
+  if (!CHEATSHEET.length) {
+    try {
+      const r = await fetch('/api/cheatsheet', { cache: 'no-store' });
+      CHEATSHEET = (await r.json()).groups || [];
+    } catch (e) { CHEATSHEET = []; }
+  }
+  if (!CHEATSHEET.length) { WM.toast('Không tải được cheatsheet'); return; }
+
+  const body = el('div', 'cheat');
+  const head = el('div', 'cheat-head');
+  const title = el('div', 'cheat-title', 'CLI cheatsheet');
+  const sub = el('div', 'cheat-sub',
+    'Bốn nhóm thao tác dùng đi dùng lại trên mọi loại log. Mỗi lệnh là một dòng thật — bấm “Chạy” để mở terminal và thực thi.');
+  head.append(title, sub);
+  const tabs = el('div', 'cheat-tabs');
+  head.appendChild(tabs);
+  const pane = el('div', 'cheat-body');
+  body.append(head, pane);
+
+  let active = CHEATSHEET[0].id;
+
+  function runIn(kind, cmd) {
+    openTerminal(kind);
+    let n = 0;
+    const go = () => {
+      const t = Terminals[kind === 'ps' ? 'ps' : 'bash'];
+      if (t && t.run) { t.run(cmd); return; }
+      if (n++ < 30) setTimeout(go, 80);
+    };
+    setTimeout(go, 160);
+  }
+
+  function cmdCard(kind, cmd, note) {
+    const card = el('div', 'cheat-card');
+    const top = el('div', 'cheat-cmdrow');
+    const code = el('code', 'cheat-cmd', esc(cmd));
+    const btn = el('button', 'cheat-run ' + kind, kind === 'ps' ? 'Chạy PowerShell' : 'Chạy bash');
+    btn.title = 'Mở terminal và chạy lệnh này ngay';
+    btn.onclick = () => runIn(kind, cmd);
+    top.append(code, btn);
+    const n = el('div', 'cheat-note', esc(note));
+    card.append(top, n);
+    return card;
+  }
+
+  function shellSection(kind, rows) {
+    const sec = el('div', 'cheat-shell');
+    const h = el('div', 'cheat-shellh');
+    h.innerHTML = kind === 'bash'
+      ? '<span class="shell-tag bash">bash</span>Linux shell — nối bằng pipe <code>|</code>'
+      : '<span class="shell-tag ps">PS</span>PowerShell — object pipeline';
+    sec.appendChild(h);
+    rows.forEach(([cmd, note]) => sec.appendChild(cmdCard(kind, cmd, note)));
+    return sec;
+  }
+
+  function paint() {
+    const sec = CHEATSHEET.find((s) => s.id === active) || CHEATSHEET[0];
+    tabs.innerHTML = '';
+    CHEATSHEET.forEach((s) => {
+      const [num, ...rest] = s.title.split('·');
+      const t = el('button', 'cheat-tab' + (s.id === active ? ' on' : ''));
+      t.innerHTML = `<span class="tab-num">${esc(num.trim())}</span>
+        <span class="tab-label">${esc(rest.join('·').trim() || s.title)}</span>
+        <span class="tab-count">${s.bash.length + s.ps.length}</span>`;
+      t.onclick = () => { active = s.id; paint(); };
+      tabs.appendChild(t);
+    });
+    pane.innerHTML = '';
+    const wrap = el('div', 'cheat-inner');
+    const h = el('h2', 'cheat-gh', esc(sec.title.replace(/^\d+\s*·\s*/, '')));
+    const idea = el('p', 'cheat-idea', esc(sec.idea));
+    wrap.append(h, idea, shellSection('bash', sec.bash), shellSection('ps', sec.ps));
+    const foot = el('div', 'cheat-foot',
+      'Cùng một lệnh có thể viết bằng nhiều cách: rg ≈ grep, ? ≈ Where-Object, ft ≈ Format-Table. ' +
+      'Điều quan trọng là thứ tự: đổ dữ liệu → lọc → đếm/gom → giải mã.');
+    wrap.appendChild(foot);
+    pane.appendChild(wrap);
+    pane.scrollTop = 0;
+  }
+
+  paint();
+  WM.create({ id: 'cheat', title: 'CLI Cheatsheet', icon: 'i-doc', w: 1060, h: 720, body });
+}

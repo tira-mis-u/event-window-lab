@@ -1,0 +1,18 @@
+# ---- dataset: never commit .evtx files (50 MB of real malware telemetry) ----
+evtx/
+evtx-repo/
+*.evtx
+data/files/
+data/index.json
+
+# ---- generated / local ----
+work/
+missions.backup*.json
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+
+# ---- screenshots produced by the audit tools ----
+tools/*.png
+tools/audit/

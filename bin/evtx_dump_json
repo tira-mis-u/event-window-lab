@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# compatibility alias: JSONL output (same as `evtx_dump "$@"`)
+exec "$(dirname "$0")/evtx_dump" "$@"

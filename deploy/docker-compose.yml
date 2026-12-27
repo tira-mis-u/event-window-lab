@@ -1,0 +1,37 @@
+# docker compose up -d --build
+# Đổi LAB_DOMAIN / LAB_USER / LAB_HASH trong .env (xem deploy/DEPLOY.md)
+services:
+  lab:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    image: evtx-lab:latest
+    container_name: evtx-lab
+    restart: unless-stopped
+    expose:
+      - "8099"
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: evtx-lab-caddy
+    restart: unless-stopped
+    depends_on:
+      - lab
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      LAB_DOMAIN: ${LAB_DOMAIN:-localhost}
+      LAB_USER: ${LAB_USER:-lab}
+      LAB_HASH: ${LAB_HASH:?chạy: docker run --rm caddy caddy hash-password --plaintext 'matkhau'}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

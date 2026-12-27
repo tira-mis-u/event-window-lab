@@ -1,0 +1,17 @@
+# Render Blueprint — deploy 1 nút. Đặt file này ở ROOT repo.
+# Sau khi tạo service: Dashboard → Environment → sửa LAB_PASSWORD (đừng để mặc định).
+services:
+  - type: web
+    name: evtx-lab
+    runtime: docker
+    plan: free            # free: 512MB RAM / 0.1 CPU, ngủ sau 15 phút không truy cập
+    region: singapore     # gần VN nhất; đổi sang oregon/frankfurt nếu muốn
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: LAB_USER
+        value: lab
+      - key: LAB_PASSWORD
+        generateValue: true   # Render tự sinh mật khẩu → xem ở tab Environment

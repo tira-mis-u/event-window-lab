@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="labv" content="19">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EVTX Lab — Windows Event Log Playground</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Crect x=%272%27 y=%273%27 width=%2720%27 height=%2718%27 fill=%27%23f3f3f3%27 stroke=%27%238a8a8a%27/%3E%3Crect x=%272%27 y=%273%27 width=%2720%27 height=%274%27 fill=%27%232b579a%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/css/app.css?v=19">
+</head>
+<body>
+
+<svg style="display:none" id="sprite">
+  <symbol id="i-eventvwr" viewBox="0 0 24 24">
+    <rect x="2" y="3" width="20" height="18" rx="2" fill="#f3f3f3" stroke="#8a8a8a"/>
+    <rect x="2" y="3" width="20" height="4" rx="2" fill="#2b579a"/>
+    <rect x="4" y="9" width="7" height="10" fill="#e8eef7" stroke="#9db4cd"/>
+    <path d="M13 10h7M13 13h7M13 16h5" stroke="#7f8c9b" stroke-width="1.2"/>
+    <circle cx="6.6" cy="12" r="1.1" fill="#2b7de0"/><circle cx="6.6" cy="15.4" r="1.1" fill="#d8a306"/>
+  </symbol>
+  <symbol id="i-ps" viewBox="0 0 24 24">
+    <rect x="2" y="3" width="20" height="18" rx="2" fill="#012456"/>
+    <path d="M5.5 8l4 3.6-4 3.6" stroke="#8fd4ff" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    <path d="M11.5 15.5h6" stroke="#e6e6e6" stroke-width="1.6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-term" viewBox="0 0 24 24">
+    <rect x="2" y="3" width="20" height="18" rx="2" fill="#1c1c1c"/>
+    <rect x="2" y="3" width="20" height="4" rx="2" fill="#4a4a4a"/>
+    <path d="M6 11l3.4 3L6 17" stroke="#8ae234" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    <path d="M11.5 17h5.5" stroke="#d8d8d8" stroke-width="1.6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24">
+    <path d="M2 6.5A1.5 1.5 0 013.5 5h5l2 2.4h10A1.5 1.5 0 0122 9v9.5A1.5 1.5 0 0120.5 20h-17A1.5 1.5 0 012 18.5z" fill="#f5c451" stroke="#c99b26"/>
+  </symbol>
+  <symbol id="i-db" viewBox="0 0 24 24">
+    <ellipse cx="12" cy="6" rx="8" ry="3.2" fill="#7bb3e8" stroke="#3a6ea5"/>
+    <path d="M4 6v11c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2V6" fill="#5b9bd5" stroke="#3a6ea5"/>
+    <path d="M4 10.5c0 1.8 3.6 3.2 8 3.2s8-1.4 8-3.2" stroke="#dceaf7" fill="none"/>
+  </symbol>
+  <symbol id="i-mission" viewBox="0 0 24 24">
+    <rect x="3" y="3" width="18" height="18" rx="3" fill="#2e7d32"/>
+    <path d="M7 12.5l3.2 3.2L17 9" stroke="#eaffea" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24">
+    <path d="M6 2h8l5 5v15H6z" fill="#fff" stroke="#8a8a8a"/>
+    <path d="M14 2v5h5" fill="#e8e8e8" stroke="#8a8a8a"/>
+    <path d="M9 12h7M9 15h7M9 18h4" stroke="#9aa4ae" stroke-width="1.3"/>
+  </symbol>
+  <symbol id="i-search" viewBox="0 0 24 24">
+    <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="#4a90d9" stroke-width="2.2"/>
+    <path d="M15.6 15.6L21 21" stroke="#4a90d9" stroke-width="2.4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-win" viewBox="0 0 24 24">
+    <path d="M3 5.5l8-1.2v7.4H3zM12 4.1l9-1.3v8.9h-9zM3 12.7h8v7.4l-8-1.2zM12 12.7h9v8.9l-9-1.3z" fill="#5ab0ff"/>
+  </symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#2b7de0"/><path d="M8 6.6v5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="4.5" r="1" fill="#fff"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 1.4L15 14.2H1z" fill="#e3b006" stroke="#a97f00" stroke-width=".6"/><path d="M8 5.6v4.1" stroke="#3a2c00" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="12" r=".95" fill="#3a2c00"/></symbol>
+  <symbol id="i-err" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#d13438"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="i-critical" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#8b0000"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="i-verbose" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2" fill="#c9c9c9" stroke="#8f8f8f"/><path d="M4.6 6.5h6.8M4.6 9h6.8" stroke="#6b6b6b" stroke-width="1.2"/></symbol>
+  <symbol id="i-log" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.4" fill="#fff" stroke="#8a8a8a"/><path d="M1.5 5.5h13" stroke="#2b579a" stroke-width="2"/><path d="M4 8h8M4 10.5h6" stroke="#9aa4ae" stroke-width="1"/></symbol>
+</svg>
+
+<div id="desktop">
+  <div id="icons"></div>
+  <div id="windows"></div>
+  <div id="toast"></div>
+  <div id="taskbar">
+    <div class="tb-start" title="EVTX Lab"><svg><use href="#i-win"/></svg></div>
+    <div class="tb-items" id="tb-items"></div>
+    <div class="tb-spacer"></div>
+    <div class="tb-tray">
+      <span id="tray-stats" class="p-dim">…</span>
+      <span class="probe"></span>
+      <span id="clock">--:--</span>
+    </div>
+  </div>
+</div>
+
+<script src="/js/wm.js?v=19"></script>
+<script src="/js/terminal.js?v=19"></script>
+<script src="/js/evtx.js?v=19"></script>
+<script src="/js/explorer.js?v=19"></script>
+<script src="/js/missions.js?v=19"></script>
+<script src="/js/cheatsheet.js?v=19"></script>
+<script src="/js/app.js?v=19"></script>
+<script>
+/* Hard guard against a stale cached bundle — reloads at most once per version. */
+(async function () {
+  try {
+    const r = await fetch('/api/version', { cache: 'no-store' });
+    const d = await r.json();
+    window.LAB_VERSION = d.version;
+    const meta = document.querySelector('meta[name="labv"]');
+    const done = sessionStorage.getItem('labv-reloaded');
+    if (meta && meta.content !== d.version && done !== d.version) {
+      sessionStorage.setItem('labv-reloaded', d.version);
+      const u = new URL(location.href);
+      u.searchParams.set('_r', d.version);
+      location.replace(u.toString());
+    }
+  } catch (e) { }
+})();
+</script>
+</body>
+</html>

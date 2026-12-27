@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""chainsaw (lab subset) — hunt / search / dump on the lab's .evtx files.
+
+  chainsaw dump   "evtx/Execution/x.evtx"                      # JSONL, same schema as evtx_dump
+  chainsaw search "lsass" "evtx/Credential Access/x.evtx"      # matching records as JSONL
+  chainsaw search -i -e "UACME|consent" "evtx/Privilege Escalation/*.evtx"
+  chainsaw hunt   "evtx/Defense Evasion/*.evtx" [--json]       # built-in detections (table or JSONL)
+
+Pipe it further, e.g.  chainsaw hunt "evtx/**/*.evtx" --json | jq -r .rule | sort | uniq -c
+"""
+import json
+import re
+import sys
+
+sys.path.insert(0, __file__.rsplit("/", 1)[0])
+from _lab_evtx import iter_flat, searchable  # noqa: E402
+from _lab_rules import hunt as run_rules  # noqa: E402
+
+USAGE = __doc__
+
+
+def cmd_dump(args):
+    n = 0
+    for path, rec in iter_flat(args):
+        rec = {"_file": path, **rec}
+        print(json.dumps(rec, ensure_ascii=False))
+        n += 1
+    return 0 if n else 1
+
+
+def cmd_search(args):
+    icase = regex = False
+    words = []
+    for a in args:
+        if a == "-i":
+            icase = True
+        elif a in ("-e", "--regex"):
+            regex = True
+        else:
+            words.append(a)
+    if len(words) < 2:
+        print("chainsaw search: need PATTERN and PATH", file=sys.stderr)
+        return 2
+    pattern, paths = words[0], words[1:]
+    try:
+        rx = re.compile(pattern, re.I if icase else 0)
+    except re.error as ex:
+        print(f"chainsaw search: bad regex: {ex}", file=sys.stderr)
+        return 2
+    n = 0
+    for path, rec in iter_flat(paths):
+        hay = searchable(rec)
+        hit = rx.search(hay) if regex or True else None
+        if hit:
+            rec = {"_file": path, **rec}
+            print(json.dumps(rec, ensure_ascii=False))
+            n += 1
+    return 0 if n else 1
+
+
+def cmd_hunt(args):
+    as_json = "--json" in args
+    args = [a for a in args if a not in ("--json", "--full", "-q")]
+    # ignore a sigma/rules directory argument (-s dir) — the lab ships its built-in rules
+    clean = []
+    skip = False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a in ("-s", "-r", "--sigma", "--rules"):
+            skip = True
+            continue
+        clean.append(a)
+    rows = []
+    for name, level, details, path, rec in run_rules(iter_flat(clean)):
+        row = {
+            "timestamp": rec.get("Timestamp"),
+            "detection": name,
+            "level": level,
+            "event_id": rec.get("EventID"),
+            "computer": rec.get("Computer"),
+            "channel": rec.get("Channel"),
+            "file": path,
+            "details": details,
+        }
+        rows.append(row)
+    if as_json:
+        for r in rows:
+            print(json.dumps(r, ensure_ascii=False))
+    else:
+        print(f"{'timestamp':27} {'lvl':9} {'eid':5} {'detection':30} details")
+        print("-" * 118)
+        lvl_rank = {"critical": "CRIT", "high": "HIGH", "medium": "MED"}
+        for r in rows:
+            print(f"{str(r['timestamp'])[:26]:27} {lvl_rank.get(r['level'], r['level']):9} "
+                  f"{str(r['event_id']):5} {r['detection'][:30]:30} {r['details'][:44]}")
+        print(f"\n[+] {len(rows)} detections from {len(clean)} path(s)")
+    return 0 if rows else 1
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(USAGE)
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "dump":
+        return cmd_dump(rest)
+    if cmd in ("search", "s"):
+        return cmd_search(rest)
+    if cmd in ("hunt", "h"):
+        return cmd_hunt(rest)
+    if cmd in ("lint", "analyse", "analyze", "dump-index"):
+        print(f"chainsaw: '{cmd}' is not part of the lab build (try hunt / search / dump)", file=sys.stderr)
+        return 2
+    print(USAGE)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

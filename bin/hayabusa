@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""hayabusa (lab subset) — Sigma-style timeline of the lab's .evtx files.
+
+  hayabusa search -k lsass -f "evtx/Credential Access/x.evtx"
+  hayabusa csv-timeline -f "evtx/Execution/*.evtx" [-o work/timeline.csv]
+  hayabusa json-timeline -f "evtx/*/*.evtx"        # JSONL, pipe into jq
+
+Timeline columns: Timestamp, Computer, Channel, EventID, RecordID, Details
+"""
+import csv
+import io
+import json
+import sys
+
+sys.path.insert(0, __file__.rsplit("/", 1)[0])
+from _lab_evtx import iter_flat, searchable  # noqa: E402
+from _lab_rules import hunt as run_rules  # noqa: E402
+
+
+def _parse(args):
+    opt = {"file": None, "out": None, "kw": None}
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-f", "--file") and i + 1 < len(args):
+            opt["file"] = args[i + 1]; i += 1
+        elif a in ("-o", "--output") and i + 1 < len(args):
+            opt["out"] = args[i + 1]; i += 1
+        elif a in ("-k", "--keyword") and i + 1 < len(args):
+            opt["kw"] = args[i + 1]; i += 1
+        elif a in ("-d", "--directory") and i + 1 < len(args):
+            opt["file"] = args[i + 1]; i += 1
+        i += 1
+    return opt
+
+
+def _details(rec):
+    d = rec.get("EventData") or {}
+    keys = ("Image", "CommandLine", "TargetImage", "GrantedAccess", "ServiceName", "ImagePath",
+            "TargetUserName", "IpAddress", "LogonType", "ScriptBlockText", "TargetObject", "Details")
+    parts = [f"{k}={d[k]}" for k in keys if k in d and str(d[k]).strip()]
+    return " | ".join(parts)[:160]
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    opt = _parse(rest)
+    if not opt["file"]:
+        print("hayabusa: -f <file|glob> is required", file=sys.stderr)
+        return 2
+
+    if cmd in ("search", "-k", "keyword"):
+        if not opt["kw"]:
+            print("hayabusa search: -k <keyword> is required", file=sys.stderr)
+            return 2
+        kw = opt["kw"].lower()
+        n = 0
+        print(f"{'Timestamp':27} {'Computer':14} {'EID':5} Details")
+        print("-" * 110)
+        for _p, rec in iter_flat([opt["file"]]):
+            if kw in searchable(rec).lower():
+                print(f"{str(rec.get('Timestamp'))[:26]:27} {str(rec.get('Computer'))[:14]:14} "
+                      f"{str(rec.get('EventID')):5} {_details(rec)}")
+                n += 1
+        print(f"\n{ n } hits")
+        return 0 if n else 1
+
+    if cmd in ("csv-timeline", "json-timeline", "eid-metrics", "pivot-keywords-list"):
+        rows = []
+        for name, level, details, _path, rec in run_rules(iter_flat([opt["file"]])):
+            rows.append({
+                "Timestamp": rec.get("Timestamp"), "Computer": rec.get("Computer"),
+                "Channel": rec.get("Channel"), "EventID": rec.get("EventID"),
+                "RecordID": rec.get("RecordID"), "Details": f"[{name}] {details}",
+            })
+        if cmd == "json-timeline":
+            for r in rows:
+                print(json.dumps(r, ensure_ascii=False))
+            return 0 if rows else 1
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=["Timestamp", "Computer", "Channel", "EventID", "RecordID", "Details"])
+        w.writeheader()
+        w.writerows(rows)
+        text = buf.getvalue()
+        if opt["out"]:
+            with open(opt["out"], "w", encoding="utf-8") as fh:
+                fh.write(text)
+            print(f"hayabusa: wrote {len(rows)} rows -> {opt['out']}")
+        else:
+            sys.stdout.write(text)
+        return 0 if rows else 1
+
+    print(f"hayabusa: '{cmd}' is not part of the lab build (try search / csv-timeline / json-timeline)",
+          file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
