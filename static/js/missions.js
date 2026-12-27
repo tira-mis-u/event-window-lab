@@ -408,13 +408,23 @@ async function openMissions() {
   bar.querySelector('#m-kind').onchange = applyFilter;
   bar.querySelector('#m-tactic').onchange = applyFilter;
   bar.querySelector('#m-todo').onchange = applyFilter;
-  bar.querySelector('#m-expand').onclick = () => {
-    if (!confirm('Mở toàn bộ bài đang hiện? (278 bài × nhiều câu sẽ hơi nặng)')) return;
+  bar.querySelector('#m-expand').onclick = async () => {
+    const todo = [];
     cards.forEach((rec, mi) => {
       if (rec.card.style.display === 'none') return;
       rec.card.classList.add('open');
-      if (!rec.built) { buildBody(mi, rec); paintProgress(mi); }
+      if (!rec.built) todo.push([mi, rec]);
     });
+    if (!todo.length) return;
+    /* build the question blocks in small chunks: 278 bài × nhiều câu would freeze the tab in one go */
+    const btn = bar.querySelector('#m-expand');
+    const old = btn.textContent;
+    for (let i = 0; i < todo.length; i += 12) {
+      todo.slice(i, i + 12).forEach(([mi, rec]) => { buildBody(mi, rec); paintProgress(mi); });
+      btn.textContent = `Đang mở ${Math.min(i + 12, todo.length)}/${todo.length}…`;
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    btn.textContent = old;
   };
   bar.querySelector('#m-collapse').onclick = () => cards.forEach((rec) => rec.card.classList.remove('open'));
 

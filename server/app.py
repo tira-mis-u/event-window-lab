@@ -200,7 +200,7 @@ async def api_mission_reveal(req: Request):
         return JSONResponse({"error": f"{type(ex).__name__}: {ex}"}, status_code=400)
 
 
-VERSION = "19"
+VERSION = "24"
 
 
 @app.get("/api/cheatsheet")

@@ -2,6 +2,7 @@
 const WM = (() => {
   const wins = new Map();
   let z = 10;
+  let focusedId = null;   // only this window's taskbar button looks pressed
   const tb = () => document.getElementById('tb-items');
   const layer = () => document.getElementById('windows');
 
@@ -13,6 +14,8 @@ const WM = (() => {
      (Before this, terminals were pinned to the bottom of the screen.) */
   let _cascade = 0;
   const TASKBAR_H = 44;
+  const vw = () => window.innerWidth;
+  const vh = () => window.innerHeight - TASKBAR_H;
 
   /* Windows-like placement: cascade from the top-left corner, never under the taskbar.
      (Before: terminals were pinned to the bottom of the screen.) */
@@ -35,8 +38,9 @@ const WM = (() => {
     if (o.id && wins.has(o.id)) { focus(o.id); return wins.get(o.id); }
     const el = document.createElement('div');
     el.className = 'win';
-    const w = o.w || 900, h = o.h || 560;
     const dw = window.innerWidth, dh = window.innerHeight - 40;
+    const w = Math.max(320, Math.min(o.w || 900, dw - 16));
+    const h = Math.max(200, Math.min(o.h || 560, dh - 12));
     const maxX = Math.max(20, dw - w), maxY = Math.max(20, dh - h);
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const auto = (o.x == null && o.y == null) ? nextPos(w, h) : null;
@@ -72,22 +76,32 @@ const WM = (() => {
       if (e.target.closest('.wbtn')) return;
       if (el.classList.contains('max')) return;
       const sx = e.clientX, sy = e.clientY, ox = el.offsetLeft, oy = el.offsetTop;
+      const dragW = el.offsetWidth;
       const move = (ev) => {
-        el.style.left = Math.max(-w + 120, Math.min(window.innerWidth - 80, ox + ev.clientX - sx)) + 'px';
-        el.style.top = Math.max(0, Math.min(window.innerHeight - 80, oy + ev.clientY - sy)) + 'px';
+        el.style.left = Math.max(-(dragW - 150), Math.min(vw() - 150, ox + ev.clientX - sx)) + 'px';
+        el.style.top = Math.max(0, Math.min(vh() - 32, oy + ev.clientY - sy)) + 'px';
       };
       const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
       document.addEventListener('mousemove', move);
       document.addEventListener('mouseup', up);
       e.preventDefault();
     });
+    // double-click the title bar = maximize / restore, like Windows
+    tbEl.addEventListener('dblclick', (e) => {
+      if (e.target.closest('.wbtn')) return;
+      el.classList.toggle('max');
+      o.onMax && o.onMax(el.classList.contains('max'));
+    });
+
     // resize
     const rz = el.querySelector('.rz');
     rz.addEventListener('mousedown', (e) => {
       const sx = e.clientX, sy = e.clientY, ow = el.offsetWidth, oh = el.offsetHeight;
       const move = (ev) => {
-        el.style.width = Math.max(420, ow + ev.clientX - sx) + 'px';
-        el.style.height = Math.max(240, oh + ev.clientY - sy) + 'px';
+        const maxW = vw() - el.offsetLeft - 4;
+        const maxH = vh() - el.offsetTop - 4;
+        el.style.width = Math.max(320, Math.min(maxW, ow + ev.clientX - sx)) + 'px';
+        el.style.height = Math.max(200, Math.min(maxH, oh + ev.clientY - sy)) + 'px';
         o.onResize && o.onResize();
       };
       const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
@@ -106,6 +120,7 @@ const WM = (() => {
     if (!rec) return;
     if (rec.minimized) { rec.minimized = false; rec.el.style.display = ''; }
     rec.el.style.zIndex = ++z;
+    focusedId = id;
     wins.forEach((r) => r.el.classList.add('inactive'));
     rec.el.classList.remove('inactive');
     renderTaskbar();
@@ -117,6 +132,7 @@ const WM = (() => {
     if (!rec) return;
     rec.minimized = true;
     rec.el.style.display = 'none';
+    if (focusedId === id) focusedId = null;
     renderTaskbar();
   }
 
@@ -126,6 +142,7 @@ const WM = (() => {
     rec.o.onClose && rec.o.onClose();
     rec.el.remove();
     wins.delete(id);
+    if (focusedId === id) focusedId = null;
     renderTaskbar();
   }
 
@@ -134,10 +151,41 @@ const WM = (() => {
     box.innerHTML = '';
     wins.forEach((r) => {
       const d = document.createElement('div');
-      d.className = 'tb-app' + (r.minimized ? '' : ' active');
-      d.innerHTML = `${iconSvg(r.o.icon || 'i-doc')}<span class="tname">${r.title}</span>`;
-      d.onclick = () => { if (r.minimized) focus(r.id); else if (r.el.style.zIndex == z) minimize(r.id); else focus(r.id); };
+      const active = !r.minimized && r.id === focusedId;
+      d.className = 'tb-app' + (active ? ' active' : '') + (r.minimized ? ' min' : '');
+      d.title = r.title + (r.minimized ? ' (đang thu nhỏ)' : '');
+      d.innerHTML = `${iconSvg(r.o.icon || 'i-doc')}<span class="tname">${esc(r.title)}</span>`;
+      d.onclick = () => {
+        if (r.minimized) focus(r.id);
+        else if (r.id === focusedId) minimize(r.id);
+        else focus(r.id);
+      };
       box.appendChild(d);
+    });
+    /* keep the pressed button visible when the strip has to scroll (many windows) */
+    const act = box.querySelector('.tb-app.active');
+    if (act && box.scrollWidth > box.clientWidth) {
+      const l = act.offsetLeft, r = l + act.offsetWidth;
+      if (l < box.scrollLeft) box.scrollLeft = Math.max(0, l - 4);
+      else if (r > box.scrollLeft + box.clientWidth) box.scrollLeft = r - box.clientWidth + 4;
+    }
+  }
+
+  /* Keep every window inside the viewport after a browser resize/zoom. */
+  function fitAll() {
+    const W = window.innerWidth, H = window.innerHeight - TASKBAR_H;
+    wins.forEach((r) => {
+      if (r.minimized) return;
+      if (r.el.classList.contains('max')) { r.o.onResize && r.o.onResize(); return; }
+      const w = Math.min(r.el.offsetWidth, Math.max(320, W - 8));
+      const h = Math.min(r.el.offsetHeight, Math.max(200, H - 8));
+      const x = Math.max(0, Math.min(r.el.offsetLeft, Math.max(0, W - w)));
+      const y = Math.max(0, Math.min(r.el.offsetTop, Math.max(0, H - h)));
+      r.el.style.width = w + 'px';
+      r.el.style.height = h + 'px';
+      r.el.style.left = x + 'px';
+      r.el.style.top = y + 'px';
+      r.o.onResize && r.o.onResize();
     });
   }
 
@@ -153,13 +201,18 @@ const WM = (() => {
     setTimeout(() => { d.style.transition = 'opacity .25s'; d.style.opacity = 0; setTimeout(() => d.remove(), 260); }, ms);
   }
 
-  window.addEventListener('resize', () => { });
+  let _rzT = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(_rzT);
+    _rzT = setTimeout(fitAll, 80);
+  });
   setInterval(() => {
     const c = document.getElementById('clock');
     if (c) c.textContent = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
   }, 1000);
 
-  return { create, close, focus, minimize, exists, get, toast, iconSvg, nextPos };
+  return { create, close, focus, minimize, exists, get, toast, iconSvg, nextPos, fitAll,
+           get focused() { return focusedId; } };
 })();
 
 /* tiny helpers */

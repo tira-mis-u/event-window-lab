@@ -148,7 +148,8 @@ function friendlyTree(ev) {
 async function openEventViewer(opts = {}) {
   if (WM.exists('ev') && !opts.forceNew) {
     WM.focus('ev');
-    if (opts.fileId != null) EV.instances.ev.openFile(opts.fileId);
+    if (opts.fileId != null) EV.instances.ev.openFile(opts.fileId, opts.q);
+    else if (opts.q) EV.instances.ev.applyQ(opts.q);
     return;
   }
   if (!EV.data) await EV.loadIndex();
@@ -192,7 +193,7 @@ async function openEventViewer(opts = {}) {
     return [
       ['File', [
         ['Open Saved Log…', () => dlgOpenSaved()],
-        ['Save All Events As… (CSV)', () => saveCsv(), st.rows.length === 0],
+        ['Save All Events As… (CSV)', () => saveCsv(), st.total === 0],
         ['sep'],
         ['Remove Filter', () => { clearFilter(); }],
         ['sep'],
@@ -242,21 +243,32 @@ async function openEventViewer(opts = {}) {
         if (!disabled) d.onclick = (e) => { e.stopPropagation(); closeAllMenus(); fn(); };
         dd.appendChild(d);
       });
+      m.dataset.label = label;
       m.appendChild(dd);
+      /* Disabled state (e.g. "Save All Events" needs a loaded view) changes as the user works,
+         so the bar is rebuilt every time a menu is opened instead of once at page load. */
+      const toggle = (wantOpen) => {
+        renderMenu();
+        closeAllMenus();
+        if (wantOpen) {
+          const nm = $$('.menu', menu).find((x) => x.dataset.label === label);
+          if (nm) nm.classList.add('open');
+        }
+      };
       m.onclick = (e) => {
         e.stopPropagation();
-        const open = m.classList.contains('open');
-        closeAllMenus();
-        if (!open) m.classList.add('open');
+        toggle(!m.classList.contains('open'));
       };
       m.onmouseenter = () => {
-        if ($$('.menu.open', menu).length) { closeAllMenus(); m.classList.add('open'); }
+        if ($$('.menu.open', menu).length && !m.classList.contains('open')) toggle(true);
       };
       menu.appendChild(m);
     });
   }
   function closeAllMenus() { $$('.menu', menu).forEach((m) => m.classList.remove('open')); }
-  document.addEventListener('click', closeAllMenus);
+  if (EV._docClick) document.removeEventListener('click', EV._docClick);
+  EV._docClick = closeAllMenus;
+  document.addEventListener('click', EV._docClick);
 
   // ---------------- tree ----------------
   function treeData() {
@@ -364,7 +376,7 @@ async function openEventViewer(opts = {}) {
       item('Filter Current Log…', dlgFilter),
       item('Find…', dlgFind),
       item('Clear Filter', clearFilter),
-      item('Save All Events As… (CSV)', saveCsv, st.rows.length === 0),
+      item('Save All Events As… (CSV)', saveCsv, st.total === 0),
       item('Refresh', reload),
     );
     const head2 = el('div', 'actions-h', 'Event actions');
@@ -574,7 +586,9 @@ async function openEventViewer(opts = {}) {
       if (tsince) qs.set('tsince', tsince);
       if (f.prov) qs.set('provider', f.prov);
       const r = await fetch(`/api/file/${st.view.fileId}?` + qs.toString());
-      return r.json();
+      const d = await r.json();
+      d.rawCount = (d.events || []).length;
+      return d;
     }
     const body = {
       files: st.view.type === 'channel' || st.view.type === 'provider' ? (App.caseFiles().length ? App.caseFiles() : null) : null,
@@ -592,7 +606,9 @@ async function openEventViewer(opts = {}) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     const data = await r.json();
-    /* "Exclude Event IDs" is applied client-side (server takes an include list only). */
+    /* "Exclude Event IDs" is applied client-side (server takes an include list only).
+       rawCount is kept so paging/export still advance by the server page size. */
+    data.rawCount = (data.events || []).length;
     if (f.exEids && f.exEids.length && data.events) {
       data.events = data.events.filter((e) => !f.exEids.includes(e.eid));
     }
@@ -636,9 +652,12 @@ async function openEventViewer(opts = {}) {
     st.loading = true;
     try {
       const data = await fetchPage(st.offset);
-      st.rows = st.rows.concat(data.events || []);
+      const got = data.events || [];
+      st.rows = st.rows.concat(got);
       st.offset = st.rows.length;
-      appendRows(data.events || []);
+      appendRows(got);
+      /* no more server rows: mark the view as fully loaded so we stop re-fetching */
+      if (!data.rawCount) st.total = Math.min(st.total, st.rows.length);
       updateStatus();
     } finally { st.loading = false; }
   });
@@ -858,17 +877,74 @@ async function openEventViewer(opts = {}) {
     ], 640);
   }
 
+  /* ---- Find: jump to the next matching event (does NOT filter the list, like the real viewer) ---- */
+  const findState = { q: '', from: -1 };
+
+  function evText(e) {
+    let t = msgText(e) + ' ' + (e.prov || '') + ' ' + (e.chan || '') + ' ' + e.eid + ' ' + (e.rid || '') +
+      ' ' + (e.file || '');
+    if (e.data && typeof e.data === 'object') {
+      try { t += ' ' + JSON.stringify(e.data); } catch (_) {}
+    }
+    return t.toLowerCase();
+  }
+
+  function highlightHit(i) {
+    $$('.lv-row.hit', lvRows).forEach((x) => x.classList.remove('hit'));
+    const row = lvRows.children[i];
+    if (row && row.classList.contains('lv-row')) row.classList.add('hit');
+  }
+
+  async function findNext(q) {
+    q = (q || '').trim();
+    if (!q) return false;
+    const needle = q.toLowerCase();
+    if (findState.q !== needle) { findState.q = needle; findState.from = -1; }
+    let i = findState.from + 1;
+    for (;;) {
+      for (; i < st.rows.length; i++) {
+        if (evText(st.rows[i]).includes(needle)) {
+          findState.from = i;
+          const row = lvRows.children[i];
+          selectRow(st.rows[i], row && row.classList.contains('lv-row') ? row : null);
+          if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center' });
+          highlightHit(i);
+          return true;
+        }
+      }
+      /* not in the loaded rows yet: pull the next page from the server */
+      if (st.loading || st.rows.length >= st.total) break;
+      st.loading = true;
+      let data;
+      try { data = await fetchPage(st.offset); } finally { st.loading = false; }
+      const got = data.events || [];
+      if (!got.length) { st.total = Math.min(st.total, st.rows.length); break; }
+      st.rows = st.rows.concat(got);
+      st.offset = st.rows.length;
+      appendRows(got);
+      updateStatus();
+    }
+    WM.toast(`Find: không còn event nào khớp “${esc(q)}” trong view hiện tại.`);
+    return false;
+  }
+
   function dlgFind() {
     const wrap = el('div');
-    wrap.innerHTML = `<div class="field"><label>Find what:</label><input type="text" id="q" value="${esc(st.filter.q || '')}"></div>
-      <div class="hintline">Tìm trong Message và toàn bộ EventData của view hiện tại (giống Find của Event Viewer).</div>`;
+    wrap.innerHTML = `<div class="field"><label>Find what:</label><input type="text" id="q" value=""></div>
+      <div class="hintline">Nhảy tới event khớp tiếp theo trong view hiện tại (giống Find của Event Viewer):
+        tìm trong Message, Provider, Event ID, Record ID, tên file và toàn bộ EventData. Danh sách <b>không</b> bị lọc.
+        Muốn lọc hẳn thì dùng <i>Action → Filter Current Log</i>.</div>`;
     const inp = wrap.querySelector('#q');
     setTimeout(() => inp.focus(), 30);
-    modal('Find', wrap, [
-      ['Find Next', () => { st.filter.q = inp.value.trim(); reload(); }, true],
-      ['Clear', () => { st.filter.q = ''; reload(); }],
-      ['Cancel', null],
-    ], 460);
+    const ov = modal('Find', wrap, [
+      ['Find Next', () => { findNext(inp.value).then(() => setTimeout(() => inp.focus(), 10)); return false; }, true],
+      ['Close', null],
+    ], 520);
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); findNext(inp.value); }
+    });
+    /* F3 = find next, like Windows */
+    return ov;
   }
 
   function dlgOpenSaved() {
@@ -913,20 +989,46 @@ async function openEventViewer(opts = {}) {
     modal('About Event Viewer', wrap, [['OK', null, true]], 580);
   }
 
-  function saveCsv() {
+  let exporting = false;
+  async function saveCsv() {
+    if (exporting) { WM.toast('Đang xuất CSV, đợi một chút…', 2000); return; }
+    if (st.total > 120000 && !confirm(`View đang có ${st.total.toLocaleString()} event. Xuất hết ra CSV?`)) return;
+    exporting = true;
+    WM.toast('Đang xuất CSV: toàn bộ event của view (không chỉ phần đã cuộn)…', 2600);
+    const all = [];
+    let off = 0;
+    try {
+      for (;;) {
+        const d = await fetchPage(off);
+        const got = d.events || [];
+        off += (d.rawCount != null ? d.rawCount : got.length);
+        all.push(...got);
+        if (!d.rawCount) break;
+        if (all.length >= (d.total || 0)) break;
+        if (all.length > 250000) break;
+      }
+    } catch (e) {
+      WM.toast('Xuất CSV lỗi: ' + esc(e.message), 5000);
+      exporting = false;
+      return;
+    }
     const lines = ['TimeCreated,EventID,Level,Provider,Channel,RecordId,TaskCategory,File'];
-    st.rows.forEach((e) => lines.push([e.t, e.eid, e.lvlName, e.prov, e.chan, e.rid, taskCategory(e), e.file || '']
+    all.forEach((e) => lines.push([e.t, e.eid, e.lvlName, e.prov, e.chan, e.rid, taskCategory(e), e.file || '']
       .map((x) => `"${String(x == null ? '' : x).replace(/"/g, '""')}"`).join(',')));
-    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv' });
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'eventviewer_export.csv';
+    document.body.appendChild(a);
     a.click();
-    WM.toast(`Đã xuất ${st.rows.length} event ra CSV (theo view hiện tại).`);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    exporting = false;
+    WM.toast(`Đã xuất <b>${all.length.toLocaleString()}</b> event ra CSV (đủ view, gồm cả phần chưa cuộn tới).`, 4200);
   }
 
   // ---------------- open logs ----------------
-  async function openFile(fileId) {
+  async function openFile(fileId, q) {
     const f = EV.files.find((x) => x.id === fileId);
     if (!f) return;
     if (!st.logs.find((l) => l.fileId === fileId)) {
@@ -934,7 +1036,7 @@ async function openEventViewer(opts = {}) {
     }
     App.addCase(f.id);
     st.view = { key: 'saved:' + fileId, type: 'saved', label: f.name, fileId };
-    st.filter = { eids: [], exEids: [], levels: [], q: '', prov: '', sort: 'asc', sortby: 'time',
+    st.filter = { eids: [], exEids: [], levels: [], q: (q || '').trim(), prov: '', sort: 'asc', sortby: 'time',
                   range: 'any', tsince: null, tuntil: null };
     renderTree();
     highlightTree();
@@ -942,6 +1044,16 @@ async function openEventViewer(opts = {}) {
     const kid = $$('.tnode', tree).find((r) => r.dataset.key === 'saved:' + fileId);
     if (kid) kid.scrollIntoView({ block: 'nearest' });
     WM.toast(`Opened <b>${esc(f.path)}</b> — ${f.count} events, channel: ${Object.keys(f.channels)[0] || 'n/a'}`);
+  }
+
+  /* applied when another window (Explorer deep search) asks to show a text match */
+  async function applyQ(q) {
+    q = (q || '').trim();
+    if (!q) return;
+    st.filter.q = q;
+    await reload();
+    const hit = await findNext(q);
+    if (!hit) WM.toast(`Đã lọc theo “${esc(q)}”.`);
   }
 
   // ---------------- init ----------------
@@ -952,20 +1064,29 @@ async function openEventViewer(opts = {}) {
   renderPreview();
   status.innerHTML = '<span>Ready</span>';
 
-  document.addEventListener('keydown', (e) => {
-    if (!WM.exists('ev')) return;
-    if (e.key === 'F5' && !e.ctrlKey) { reload(); e.preventDefault(); }
-    if (e.key === 'f' && e.ctrlKey) { dlgFilter(); e.preventDefault(); }
-    if (e.key === 'F' && e.ctrlKey && e.shiftKey) { dlgFind(); e.preventDefault(); }
-  });
+  if (EV._keyHandler) document.removeEventListener('keydown', EV._keyHandler);
+  EV._keyHandler = (e) => {
+    const w = WM.get('ev');
+    /* WM puts our panel inside the window body, so test containment — `w.body !== body`
+       was always true and silently disabled every shortcut (Ctrl+F, Ctrl+Shift+F, F5, F3). */
+    if (!w || !w.body.contains(body)) return;                // stale instance after close/reopen
+    /* F3 (Find Next) must work even while the caret is in the Find box, like the real viewer */
+    if (e.key === 'F3') { findNext(findState.q); e.preventDefault(); return; }
+    const t = e.target;
+    if (t && t.closest && t.closest('input,textarea,select,[contenteditable="true"]')) return;  // never steal typing
+    if (e.key === 'F5' && !e.ctrlKey) { reload(); e.preventDefault(); return; }
+    if ((e.key === 'f' || e.key === 'F') && e.ctrlKey && e.shiftKey) { dlgFind(); e.preventDefault(); return; }
+    if ((e.key === 'f' || e.key === 'F') && e.ctrlKey) { dlgFilter(); e.preventDefault(); }
+  };
+  document.addEventListener('keydown', EV._keyHandler);
 
-  EV.instances.ev = { openFile, reload, body };
+  EV.instances.ev = { openFile, reload, applyQ, body, findNext };
 
   const win = WM.create({
     id: 'ev', title: 'Event Viewer', icon: 'i-eventvwr', w: Math.min(1380, window.innerWidth - 40),
     h: Math.min(790, window.innerHeight - 72), x: 32, y: 12, body,
   });
-  if (opts.fileId != null) openFile(opts.fileId);
+  if (opts.fileId != null) openFile(opts.fileId, opts.q);
   else reload();
   return win;
 }
