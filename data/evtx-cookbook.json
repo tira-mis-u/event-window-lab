@@ -1,0 +1,220 @@
+{
+ "note": "Lệnh xếp theo tình huống gặp khi làm bài. Nhãn xanh là chạy được ngay trong lab, đã chạy thử trên dataset này. Nhãn vàng là lệnh thật nhưng cần Windows hoặc công cụ ngoài: bấm Copy rồi chạy trên máy bạn.",
+ "groups": [
+  {
+   "id": "open",
+   "title": "1. Kiểm tra file trước khi phân tích",
+   "why": "File hỏng, bị cắt hay không phải EVTX thì công cụ nào cũng báo lỗi khó hiểu. Xem qua file trước rồi hẵng phân tích, và để ý lệnh nào chỉ chạy được trên Windows thật.",
+   "rows": [
+    {
+     "title": "Kiểm tra magic bytes của file",
+     "why": "Tám byte đầu phải đúng chữ ký của EVTX. Sai thì khỏi mất công với phần sau.",
+     "kind": "bash",
+     "cmd": "xxd -l 64 evtx/*/*1102*"
+    },
+    {
+     "title": "Mở bằng Event Viewer của Windows",
+     "why": "Bản của Windows hiện message đã render sẵn, tab Details có XML gốc. Trong lab chỉ cần double-click file trong EVTX Dataset.",
+     "kind": "outside",
+     "cmd": "Mở eventvwr.msc, chọn Action rồi Open Saved Log…, trỏ tới file .evtx"
+    },
+    {
+     "title": "EvtxECmd xuất CSV cho Timeline Explorer",
+     "why": "Bộ này dân DFIR dùng nhiều. EvtxECmd parse hàng trăm file ra CSV, Timeline Explorer lọc và sắp xếp như Excel.",
+     "kind": "outside",
+     "cmd": "EvtxECmd.exe -d C:\\logs --csv C:\\out --csvf all.csv"
+    },
+    {
+     "title": "wevtutil, chỉ chạy trên Windows thật",
+     "why": "Lệnh này query log đang chạy trên máy. Muốn đọc file rời thì dùng EvtxECmd hoặc Get-WinEvent. Lab không cài wevtutil.",
+     "kind": "outside",
+     "cmd": "wevtutil qe Security /q:\"*[System[(EventID=1102)]]\" /c:5 /f:text"
+    }
+   ]
+  },
+  {
+   "id": "query",
+   "title": "2. Hỏi đúng trường của event",
+   "why": "Câu hỏi ai, cái gì, từ đâu thì trả lời bằng cách soi đúng trường trong XML. Đọc hết message thì chậm và dễ sót.",
+   "rows": [
+    {
+     "title": "Lọc theo Event ID + Path (PowerShell)",
+     "why": "Cách nhanh nhất trên Windows, khỏi parse XML: chỉ cần biết Path dạng glob và Id.",
+     "kind": "ps",
+     "cmd": "gw -FilterHashtable @{Path='*lsass*'; Id=10} | ft TimeCreated,SourceImage,TargetImage,GrantedAccess -auto"
+    },
+    {
+     "title": "Lọc theo XPath (đúng cú pháp Windows)",
+     "why": "XPath là ngôn ngữ lọc gốc của Event Log, dùng được cả trên máy thật lẫn trong lab.",
+     "kind": "ps",
+     "cmd": "Get-WinEvent -FilterXPath \"*[System[EventID=1102]]\" -MaxEvents 5 | ft TimeCreated,Id,ProviderName"
+    },
+    {
+     "title": "Đếm theo ID trong 1 file",
+     "why": "Nhìn phân bố ID là đoán được file viết về kỹ thuật gì, khỏi đọc từng event.",
+     "kind": "ps",
+     "cmd": "gw -FilterHashtable @{Path='*1102*'} | group Id | sort Count -desc | ft Count,Name"
+    },
+    {
+     "title": "Lọc theo giá trị EventData (jq)",
+     "why": "Khi chỉ cần một trường, ví dụ GrantedAccess, Image, TargetObject hay CommandLine.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*lsass* | jq -r 'select(.EventID==10) | .EventData.GrantedAccess' | sort | uniq -c | sort -rn"
+    },
+    {
+     "title": "Tìm user xuất hiện trong file",
+     "why": "Câu hỏi tài khoản nào thì đếm giá trị trội thay vì đoán.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*1102* | jq -r '.EventData.SubjectUserName // .EventData.TargetUserName // empty' | sort | uniq -c | sort -rn | head"
+    },
+    {
+     "title": "Tìm IP / domain liên lạc ra ngoài",
+     "why": "Câu hỏi C2 ở đâu thì Sysmon 3 (network) và 22 (DNS) là chỗ trả lời.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*sysmon_3* evtx/*/*sysmon_22* 2>/dev/null | jq -r '.EventData.DestinationIp // .EventData.QueryName // empty' | sort | uniq -c | sort -rn | head"
+    },
+    {
+     "title": "Tìm tiến trình + tiến trình cha",
+     "why": "Chuỗi cha con phân biệt bình thường với đáng ngờ. winword.exe gọi cmd.exe rồi cmd.exe gọi powershell.exe là chuỗi phải để ý.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*sysmon_1* 2>/dev/null | jq -r '[.EventData.ParentImage,.EventData.Image]|@tsv' | sort | uniq -c | sort -rn | head"
+    }
+   ]
+  },
+  {
+   "id": "timeline",
+   "title": "3. Dựng timeline và hunt",
+   "why": "Đề thật hay cho file to, nhiều channel. Đề cho file to thì phải gộp mọi channel theo thời gian, tách lớp nhiễu nền ra khỏi phần đáng ngờ.",
+   "rows": [
+    {
+     "title": "Xuất timeline CSV bằng hayabusa",
+     "why": "Ra đúng định dạng Timestamp, Computer, Channel, EventID, Details để mở bằng Timeline Explorer hay Excel.",
+     "kind": "bash",
+     "cmd": "hayabusa csv-timeline -f evtx/*/*1102* | head -5"
+    },
+    {
+     "title": "Timeline JSONL rồi lọc theo giờ bằng jq",
+     "why": "Câu hỏi từ 08:41 đến 08:50 có gì thì lọc theo thời gian trước, đọc chi tiết sau.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*1102* | jq -r 'select(.Timestamp >= \"2019-03-19T23:35:00\") | [.Timestamp,.EventID,.Computer]|@tsv' | sort | head"
+    },
+    {
+     "title": "chainsaw hunt theo bộ rule Sigma",
+     "why": "Bộ rule có sẵn cho LSASS, 1102, 7045, WMI và PowerShell mã hoá, giống cách SOC chạy thật.",
+     "kind": "bash",
+     "cmd": "chainsaw hunt evtx/*/*1102*"
+    },
+    {
+     "title": "chainsaw search theo từ khoá",
+     "why": "Tìm nhanh một chuỗi như tên tool, tên user hay IP, vẫn giữ JSON để pipe tiếp.",
+     "kind": "bash",
+     "cmd": "chainsaw search 1102 evtx/*/*1102*"
+    },
+    {
+     "title": "EvtxECmd rồi mở bằng Timeline Explorer",
+     "why": "Bản GUI hay dùng khi thi: kéo CSV vào, lọc nhiều cột cùng lúc, tô sáng chỗ đáng ngờ. File all.csv tạo ra ở lệnh dưới mở bằng Timeline Explorer.",
+     "kind": "outside",
+     "cmd": "EvtxECmd.exe -d C:\\logs --csv C:\\out --csvf all.csv"
+    },
+    {
+     "title": "plaso và log2timeline",
+     "why": "Gộp EVTX với $MFT và registry vào một timeline duy nhất. Đây là bước chuyển từ đọc log sang forensics thật.",
+     "kind": "outside",
+     "cmd": "log2timeline.py --storage-file case.plaso C:\\evidence\\  &&  psort.py -o timeline.csv case.plaso"
+    }
+   ]
+  },
+  {
+   "id": "special",
+   "title": "4. Sự kiện đặc thù, thuộc lòng để bắt ngay",
+   "why": "Sáu bảy lệnh dưới đây trả lời được phần lớn câu hỏi CTF về Windows log.",
+   "rows": [
+    {
+     "title": "Log bị xoá (1102 hoặc 104)",
+     "why": "Attacker dọn dấu vết, nhưng chính hành vi xoá log lại là dấu vết lớn nhất. Cần biết ai xoá, lúc nào, máy nào.",
+     "kind": "ps",
+     "cmd": "gw -FilterHashtable @{Path='*1102*'; Id=1102,104} | ft TimeCreated,Id,SubjectUserName,Computer -auto"
+    },
+    {
+     "title": "Đăng nhập RDP, cũng là dấu di chuyển ngang (4624 type 10 và 1149)",
+     "why": "LogonType 10 là RDP. 1149 là phiên RDP có xác thực mạng, chỗ hay thấy tunnelling.",
+     "kind": "ps",
+     "cmd": "gw -FilterHashtable @{Path='*4624*'; Id=4624} | ? { $_.LogonType -eq 10 } | ft TimeCreated,TargetUserName,IpAddress,LogonType -auto"
+    },
+    {
+     "title": "Tạo tiến trình kèm command line (4688)",
+     "why": "CommandLine trả lời chạy cái gì với tham số gì. Thiếu trường này nghĩa là Audit Policy chưa bật.",
+     "kind": "ps",
+     "cmd": "gw -FilterHashtable @{Path='*4688*'; Id=4688} | ft TimeCreated,NewProcessName,ParentProcessName,CommandLine -auto"
+    },
+    {
+     "title": "PowerShell script block (4104) và decode base64",
+     "why": "4104 là nơi thấy payload. Gặp -EncodedCommand thì decode base64 rồi đọc theo UTF-16LE.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*4104* 2>/dev/null | jq -r '.EventData.ScriptBlockText' | head -20"
+    },
+    {
+     "title": "LSASS bị đọc (Sysmon 10)",
+     "why": "GrantedAccess 0x1010 hoặc 0x1fffff đi với TargetImage lsass.exe là dấu dump credential.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*lsass* | jq -r 'select(.EventID==10) | [.EventData.SourceImage,.EventData.GrantedAccess]|@tsv' | sort | uniq -c"
+    },
+    {
+     "title": "Truy cập share (5145), chỗ thấy payload copy qua mạng",
+     "why": "RelativeTargetName thường chứa đường dẫn như C$\\Temp\\payload.exe, tức payload vừa được copy qua mạng.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*5145* 2>/dev/null | jq -r '[.EventData.ShareName,.EventData.RelativeTargetName,.EventData.IpAddress]|@tsv' | sort | uniq -c | sort -rn | head"
+    },
+    {
+     "title": "Persistence qua service (7045) và scheduled task (4698)",
+     "why": "Hai đường persistence hay gặp. ImagePath và TaskContent là chỗ chứa payload.",
+     "kind": "ps",
+     "cmd": "gw -FilterHashtable @{Path='*7045*'; Id=7045} | ft TimeCreated,ServiceName,ImagePath,ServiceType -auto"
+    },
+    {
+     "title": "Sửa registry (Sysmon 12, 13, 14)",
+     "why": "Run key, Services, IFEO là chỗ attacker ghi payload. TargetObject và Details cho biết ghi vào đâu, ghi gì.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*sysmon_13* 2>/dev/null | jq -r '[.EventData.TargetObject,.EventData.Details]|@tsv' | head -20"
+    }
+   ]
+  },
+  {
+   "id": "ioc",
+   "title": "5. Trích IOC và kiểm chứng",
+   "why": "Cuối mỗi bài phải ra được danh sách IOC gồm hash, IP, domain, path, user. Đó là thứ để nộp.",
+   "rows": [
+    {
+     "title": "Trích hash SHA256 từ Sysmon 1",
+     "why": "Hashes chứa SHA1, MD5 và SHA256, dùng để tra VirusTotal hoặc ghi vào IOCs.csv.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*sysmon_1* 2>/dev/null | jq -r 'select(.EventData.Hashes) | .EventData.Hashes' | tr ',' '\\n' | sort -u | head -20"
+    },
+    {
+     "title": "Đếm theo Event ID trên cả dataset",
+     "why": "Nhìn tổng thể xem dataset nghiêng về 4688 hay 5145 để biết nên học gì trước.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*.evtx | jq -r .EventID | sort -n | uniq -c | sort -rn | head -15"
+    },
+    {
+     "title": "Tìm chuỗi lạ bằng rg, nhanh hơn jq khi file lớn",
+     "why": "rg trên JSONL là cách thô nhưng nhanh để trả lời có hay không một IOC.",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*1102* | rg -i -c 'mimikatz|meterpreter|cobalt'"
+    },
+    {
+     "title": "Giải base64 rồi đọc theo UTF-16LE",
+     "why": "Payload PowerShell hay bị encode. Giải xong thì đọc theo bảng mã UTF-16LE, đọc UTF-8 sẽ ra ký tự rác.",
+     "kind": "bash",
+     "cmd": "printf '%s' 'VQBBAEMATQBFAC4AZQB4AGUA' | base64 -d | iconv -f utf-16le -t utf8"
+    },
+    {
+     "title": "Xuất IOCs.csv để nộp bài",
+     "why": "Chuẩn báo cáo DFIR: mỗi dòng một IOC, ghi rõ loại (ip, domain, sha256, path) và nguồn (file, event ID).",
+     "kind": "bash",
+     "cmd": "evtx_dump evtx/*/*sysmon_3* 2>/dev/null | jq -r '.EventData.DestinationIp' | sort -u > work/ips.txt && wc -l work/ips.txt"
+    }
+   ]
+  }
+ ]
+}

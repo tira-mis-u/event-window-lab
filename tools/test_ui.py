@@ -1,3 +1,8 @@
+"""Kiểm tra nhanh Event Viewer bằng Playwright: chọn channel, mở event, lọc log,
+và bắt lỗi console trên đường đi. In ra trạng thái từng bước để đọc bằng mắt.
+Khác với verify_cli.py (kiểm tra lệnh trong cheatsheet) và audit_ui.py (soát
+toàn bộ cửa sổ), tệp này chỉ đi một luồng ngắn.
+"""
 import asyncio
 from playwright.async_api import async_playwright
 

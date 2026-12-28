@@ -16,6 +16,9 @@ WINDOWS = [
     ("Dataset Explorer", "openExplorer()", ".exp-body", 1400),
     ("Missions", "openMissions()", ".missions", 2800),
     ("CLI Cheatsheet", "openCheatsheet()", ".cheat-body", 1500),
+    ("ATT&CK Matrix", "openMatrix()", ".mx-rows", 1800),
+    ("CTF ghep flag", "openCtf()", ".ct-wrap", 1800),
+    ("Lenh EVTX", "openCookbook()", ".cook-list", 1400),
     ("PowerShell", "openTerminal('ps')", ".term.ps", 900),
     ("bash shell", "openTerminal('bash')", ".term.bash", 900),
     ("Readme", "openReadme()", ".wbody", 900),
@@ -27,6 +30,9 @@ BAD = ["[object Object]", "undefined", "NaN", "[object Promise]"]
 FONT_MIN = {
     "Event Viewer": {".lv-row": 11.5, ".lv-th": 11.5},
     "Missions": {".q-text": 12.5, ".q-input": 12.0, ".m-intro": 12.0, ".mission>header h3": 12.5},
+    "ATT&CK Matrix": {".mx-row": 11.0, ".mx-head>div": 11.5, ".mx-tac": 11.0},
+    "CTF ghep flag": {".ct-intro": 11.0, ".ct-item": 11.0, ".ct-side-h": 11.0},
+    "Lenh EVTX": {".cook-t": 12.0, ".cook-w": 11.0, ".cook-code": 11.0},
     "CLI Cheatsheet": {".cheat-cmd": 12.5, ".cheat-note": 11.5, ".cheat-sub": 12.0,
                        ".cheat-tab": 12.0, ".cheat-gh": 14.0},
 }
@@ -71,7 +77,7 @@ async def main():
                 os.makedirs(OUT, exist_ok=True)
                 await pg.screenshot(path=f"{OUT}/{name.replace(' ', '_')}.png")
             # close it again so the next window is not hidden behind it
-            await pg.evaluate("""(()=>{const ids=['ev','exp','missions','cheat','ps','bash','readme'];
+            await pg.evaluate("""(()=>{const ids=['ev','exp','missions','cheat','matrix','ctf','cookbook','ps','bash','readme'];
                 ids.forEach(i=>{try{WM.close(i)}catch(e){}})})()""")
             await pg.wait_for_timeout(250)
 
@@ -161,6 +167,94 @@ async def main():
         sel_rows = await pg.evaluate("document.querySelectorAll('.lv-row.sel').length")
         if sel_rows != 1:
             fails.append(f"keyboard: {sel_rows} selected rows after ArrowDown")
+
+        # ---- ATT&CK Matrix: kỹ thuật -> trường cần soi + EVENT THẬT (không dạy lệnh) ----
+        await pg.evaluate("openMatrix()")
+        await pg.wait_for_timeout(1600)
+        n_rows = await pg.evaluate("document.querySelectorAll('.mx-row').length")
+        if n_rows < 30:
+            fails.append(f"matrix: only {n_rows} technique rows")
+        await pg.evaluate("document.querySelectorAll('.mx-row')[2].click()")
+        await pg.wait_for_timeout(1800)
+        det = await pg.evaluate("""(()=>{const d=document.querySelector('.mx-detail');
+            const tx=d? d.innerText : '';
+            return {fields: d? d.querySelectorAll('.mx-field-tab tr').length : 0,
+                    events: d? d.querySelectorAll('.mx-ev').length : 0,
+                    cmds: d? d.querySelectorAll('.mx-cmd').length : 0,
+                    hasMission: tx.includes('Luyện bài này'),
+                    hasOpen: tx.includes('Mở file trong Event Viewer'),
+                    overflow: d? Math.max(0, d.scrollWidth - d.clientWidth - 2) : 0};})()""")
+        if det["fields"] < 2:
+            fails.append(f"matrix: detail panel shows {det['fields']} field rows (expected >= 2)")
+        if det["events"] < 1:
+            fails.append("matrix: detail panel shows no real event from the dataset")
+        ev_eids, key_eids = await pg.evaluate("""(()=>{
+            const ev=[...document.querySelectorAll('.mx-ev-eid')].map(x=>x.textContent.replace(/[^0-9]/g,''));
+            const key=[...document.querySelectorAll('.mx-field-id')].map(x=>x.textContent.replace(/[^0-9]/g,''));
+            return [ev, key];})()""")
+        stray = [e for e in ev_eids if e not in key_eids]
+        if stray:
+            fails.append(f"matrix: evidence events with Event ID {stray} not among the key ids {key_eids}")
+        print(f"  matrix evidence: eids={ev_eids} key_ids={key_eids}")
+        if det["cmds"] != 0:
+            fails.append(f"matrix: {det['cmds']} command blocks leaked into the matrix (must be 0)")
+        if not det["hasMission"]:
+            fails.append("matrix: no 'Luyện bài này' button")
+        if not det["hasOpen"]:
+            fails.append("matrix: no 'Mở file trong Event Viewer' button")
+        if det["overflow"] > 0:
+            fails.append(f"matrix: detail panel scrolls horizontally ({det['overflow']}px)")
+        print(f"  matrix detail: fields={det['fields']} real_events={det['events']} cmds={det['cmds']}")
+        # nút 'Luyện bài này' phải mở đúng cửa sổ Missions, focus đúng file
+        await pg.evaluate("[...document.querySelectorAll('.mx-detail .btn')].find(b=>b.textContent.includes('Luyện bài này')).click()")
+        await pg.wait_for_timeout(1400)
+        mis = await pg.evaluate("""(()=>{const w=document.querySelector('.win[data-win-id=\"missions\"]');
+            const f=w? w.querySelector(".mfile") : null;
+            return {open: !!w, file: f? f.textContent.trim() : ''};})()""")
+        if not mis["open"]:
+            fails.append("matrix: 'Luyện bài này' did not open the Missions window")
+        await pg.evaluate("WM.close('missions')")
+        await pg.wait_for_timeout(300)
+        # tab "khi mất log"
+        await pg.click('.mx-tab[data-tab="lost"]')
+        await pg.wait_for_timeout(300)
+        cards = await pg.evaluate("document.querySelectorAll('.mx-lost-card').length")
+        if cards < 3:
+            fails.append(f"matrix: {cards} 'lost log' cards (expected >= 3)")
+        await pg.evaluate("[...document.querySelectorAll('.mx-lost-card .btn')][0].click()")
+        await pg.wait_for_timeout(1200)
+        cook = await pg.evaluate("!!document.querySelector('.win[data-win-id=\"cookbook\"]')")
+        if not cook:
+            fails.append("matrix: 'Tra lệnh cho nguồn này' did not open Lệnh EVTX")
+        await pg.evaluate("WM.close('cookbook')")
+        await pg.wait_for_timeout(300)
+        await pg.evaluate("WM.close('matrix')")
+        await pg.wait_for_timeout(250)
+
+        # ---- CTF: mở 1 case -> có câu hỏi thành phần, flag bị khoá, câu sai bị chấm sai ----
+        await pg.evaluate("openCtf()")
+        await pg.wait_for_timeout(1800)
+        await pg.evaluate("document.querySelectorAll('.ct-item')[0].click()")
+        await pg.wait_for_timeout(700)
+        ctf = await pg.evaluate("""(()=>{const steps=document.querySelectorAll('.ct-step').length;
+            const flag=document.querySelector('.ct-flag');
+            return {steps, flag: flag? flag.innerText.slice(0,60):'', inputs: document.querySelectorAll('.ct-step .q-input').length,
+                    formula: (document.querySelector('.ct-formula')||{}).innerText||''};})()""")
+        if ctf["steps"] < 4:
+            fails.append(f"ctf: case has only {ctf['steps']} steps")
+        if "Còn" not in ctf["flag"]:
+            fails.append(f"ctf: flag not locked before answering ({ctf['flag']!r})")
+        if "<" not in ctf["formula"]:
+            fails.append(f"ctf: formula missing ({ctf['formula']!r})")
+        await pg.fill(".ct-step .q-input", "zzz-sai-zzz")
+        await pg.evaluate("[...document.querySelectorAll('.ct-step .btn')].find(b=>b.textContent.trim()==='Kiểm tra').click()")
+        await pg.wait_for_timeout(900)
+        bad = await pg.evaluate("document.querySelectorAll('.ct-step .q-fb.bad').length")
+        if bad != 1:
+            fails.append(f"ctf: wrong answer produced {bad} error states")
+        print(f"  ctf case: steps={ctf['steps']} flag_locked={'Còn' in ctf['flag']} wrong_answer_marked={bad==1}")
+        await pg.evaluate("WM.close('ctf')")
+        await pg.wait_for_timeout(250)
 
         # ---- answer reveal latency ----
         await pg.evaluate("WM.close('ev')")

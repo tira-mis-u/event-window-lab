@@ -2,11 +2,11 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="labv" content="37">
+<meta name="labv" content="39">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DFIR Lab — Event Log & Disk</title>
+<title>Lab đọc event log Windows</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Crect x=%272%27 y=%273%27 width=%2720%27 height=%2718%27 fill=%27%23f3f3f3%27 stroke=%27%238a8a8a%27/%3E%3Crect x=%272%27 y=%273%27 width=%2720%27 height=%274%27 fill=%27%232b579a%27/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/css/app.css?v=37">
+<link rel="stylesheet" href="/css/app.css?v=39">
 </head>
 <body>
 
@@ -67,6 +67,25 @@
     <rect x="2" y="15" width="20" height="6.6" rx="1.6" fill="#2b579a" stroke="#1d3f73" stroke-width=".9"/>
     <path d="M4.8 17.4h6.6M4.8 19.4h4.2" stroke="#cfe2f7" stroke-width="1.2"/>
     <circle cx="18" cy="18.3" r="1.7" fill="#f0f4f9"/>
+  </symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24">
+    <path d="M5 2.5v19" stroke="#7a8794" stroke-width="1.9" stroke-linecap="round"/>
+    <path d="M5 3.4h12.6l-2.6 4.2 2.6 4.2H5z" fill="#d33b3b" stroke="#a32a2a" stroke-width=".8"/>
+    <path d="M7.4 6.2h6.6M7.4 9.6h5" stroke="#ffe3e3" stroke-width="1.1" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-cmd" viewBox="0 0 24 24">
+    <rect x="2" y="4" width="20" height="16" rx="2" fill="#1f2430" stroke="#0f1420" stroke-width=".9"/>
+    <rect x="2" y="4" width="20" height="3.4" rx="2" fill="#3a4457"/>
+    <path d="M5.6 10.4l3 2.8-3 2.8" stroke="#8fd4ff" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+    <path d="M11 16.4h6.4" stroke="#e6e6e6" stroke-width="1.5" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="i-matrix" viewBox="0 0 24 24">
+    <rect x="2.2" y="3" width="19.6" height="18" rx="2" fill="#fff" stroke="#8a96a3" stroke-width=".9"/>
+    <path d="M2.2 8.2h19.6M2.2 13.4h19.6M9 3v18M15.6 3v18" stroke="#9aa9b8" stroke-width=".8"/>
+    <rect x="2.2" y="3" width="6.8" height="5.2" fill="#2b6cb0"/>
+    <rect x="9" y="8.2" width="6.6" height="5.2" fill="#3f9bd8"/>
+    <rect x="15.6" y="13.4" width="6.2" height="7.6" fill="#7a5cc4"/>
+    <rect x="9" y="13.4" width="6.6" height="7.6" fill="#c9d6e4"/>
   </symbol>
   <symbol id="i-cheat" viewBox="0 0 24 24">
     <rect x="3.5" y="2.5" width="13.5" height="19" rx="1.8" fill="#fffbe8" stroke="#c9a227" stroke-width="1"/>
@@ -130,7 +149,7 @@
     </div>
     <div class="tb-side tb-side-r">
       <div class="tb-tray">
-        <span id="case-ind" class="tb-chip">case: (none)</span>
+        <span id="case-ind" class="tb-chip">chưa mở vụ nào</span>
         <span class="tray-glyphs">
           <svg title="Mạng"><use href="#i-wifi"/></svg>
           <svg title="Âm lượng"><use href="#i-vol"/></svg>
@@ -144,18 +163,21 @@
 </div>
 
 <!-- shell: registry chủ đề + window manager -->
-<script src="/shell/registry.js?v=37"></script>
-<script src="/shell/wm.js?v=37"></script>
+<script src="/shell/registry.js?v=39"></script>
+<script src="/shell/wm.js?v=39"></script>
 <!-- công cụ dùng chung -->
-<script src="/common/terminal.js?v=37"></script>
-<script src="/common/missions.js?v=37"></script>
-<script src="/common/cheatsheet.js?v=37"></script>
+<script src="/common/terminal.js?v=39"></script>
+<script src="/common/missions.js?v=39"></script>
+<script src="/common/cheatsheet.js?v=39"></script>
+<script src="/common/matrix.js?v=39"></script>
+<script src="/common/ctf.js?v=39"></script>
+<script src="/common/cookbook.js?v=39"></script>
 <!-- chủ đề EVTX -->
-<script src="/domains/evtx/viewer.js?v=37"></script>
-<script src="/domains/evtx/dataset.js?v=37"></script>
+<script src="/domains/evtx/viewer.js?v=39"></script>
+<script src="/domains/evtx/dataset.js?v=39"></script>
 <!-- entry point: boot desktop SAU khi các module đã có mặt -->
-<script src="/shell/signin.js?v=37"></script>
-<script src="/shell/desktop.js?v=37"></script>
+<script src="/shell/signin.js?v=39"></script>
+<script src="/shell/desktop.js?v=39"></script>
 <script>
 /* Hard guard against a stale cached bundle — reloads at most once per version. */
 (async function () {

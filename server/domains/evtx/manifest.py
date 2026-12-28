@@ -21,7 +21,7 @@ MANIFEST = {
     "prompt": "lab@evtx:~/lab$",
     "windows": [
         {"id": "ev", "label": "Event Viewer", "icon": "i-eventvwr"},
-        {"id": "explorer", "label": "EVTX Dataset", "icon": "i-db"},
+        {"id": "explorer", "label": "EVTX Dataset", "icon": "i-logs"},
     ],
     "enabled": True,
     "stats": stats,

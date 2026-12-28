@@ -90,16 +90,16 @@ async def main():
         await pg.evaluate("WM.minimize('missions')")
         await pg.wait_for_timeout(300)
         act = [i["txt"] for i in await boxes(pg, ".tb-app.active")]
-        check("minimized window loses active state", "Lab — Missions" not in " ".join(act), str(act))
+        check("minimized window loses active state", "Lab Missions" not in " ".join(act), str(act))
         disp = await pg.evaluate("getComputedStyle(WM.get('missions').el).display")
         check("minimized window hidden", disp == "none", disp)
-        await pg.click(".tb-app:has-text('Lab — Missions')")
+        await pg.click(".tb-app:has-text('Lab Missions')")
         await pg.wait_for_timeout(400)
         disp = await pg.evaluate("getComputedStyle(WM.get('missions').el).display")
         act = [i["txt"] for i in await boxes(pg, ".tb-app.active")]
         check("click taskbar restores window", disp != "none" and "Missions" in " ".join(act), f"{disp} {act}")
         # clicking the already-active item must minimize it
-        await pg.click(".tb-app:has-text('Lab — Missions')")
+        await pg.click(".tb-app:has-text('Lab Missions')")
         await pg.wait_for_timeout(350)
         disp = await pg.evaluate("getComputedStyle(WM.get('missions').el).display")
         check("click active item minimizes", disp == "none", disp)
@@ -216,7 +216,7 @@ async def main():
         check("excluded Event ID absent from rows", "1116" not in rows_ids, str(rows_ids[:5]))
         check("status bar reflects exclude filter", "Exclude" in stat, stat[:70])
         # CSV export must contain every matching event, not only the loaded page
-        total = await pg.evaluate("""(()=>{const t=document.querySelector('.ev-statusbar').innerText;
+        total = await pg.evaluate(r"""(()=>{const t=document.querySelector('.ev-statusbar').innerText;
             const m=t.match(/Number of events:\s*(\d+)/); return m?+m[1]:0;})()""")
         try:
             async with pg.expect_download(timeout=20000) as dl:
@@ -278,7 +278,7 @@ async def main():
         # score persistence
         await pg.evaluate("""(()=>{const i=document.querySelector('.mission.open .q-input');
             i.value='2'; i.dispatchEvent(new Event('input'));
-            [...document.querySelectorAll('.mission.open .btn')].find(b=>b.textContent.trim()==='Check').click();})()""")
+            [...document.querySelectorAll('.mission.open .btn')].find(b=>b.textContent.trim()==='Kiểm tra').click();})()""")
         await pg.wait_for_timeout(1200)
         sc = await pg.inner_text(".m-score-num")
         info("score after correct answer", sc)
@@ -302,11 +302,11 @@ async def main():
         await pg.wait_for_timeout(400)
         side_txt = await pg.inner_text(".exp-side")
         check("side panel shows metadata", "SHA256" in side_txt.upper() or "sha256" in side_txt.lower(), side_txt[:60])
-        add = await pg.evaluate("""(()=>{const b=[...document.querySelectorAll('.btn')].find(x=>/Add to case/i.test(x.textContent));
+        add = await pg.evaluate("""(()=>{const b=[...document.querySelectorAll('.btn')].find(x=>/Thêm vào vụ/i.test(x.textContent));
             if(!b) return 'no-button'; b.click(); return 'ok';})()""")
         await pg.wait_for_timeout(400)
         case_txt = await pg.inner_text("#case-ind")
-        check("add-to-case updates the tray", case_txt != "case: (none)", f"{add} {case_txt}")
+        check("add-to-case updates the tray", add == 'ok' and 'đang mở 1 log' in case_txt, f"{add} {case_txt}")
 
         # ---------------------------------------------------------------- G. Cheatsheet run
         print("\n[G] Cheatsheet")
@@ -345,6 +345,12 @@ async def main():
         last = icons[-1] if icons else None
         check("desktop icons fit above taskbar", last and last["y"] + last["h"] <= 700 - 40,
               f"last bottom={last['y']+last['h'] if last else '-'}")
+        allic = await pg.evaluate("""(()=>{const ic=[...document.querySelectorAll('.dicon')].map(e=>e.getBoundingClientRect());
+            const tb=document.getElementById('taskbar').getBoundingClientRect();
+            return {n:ic.length, below:ic.filter(x=>x.bottom>tb.top).length,
+                    cols:new Set(ic.map(x=>Math.round(x.left))).size};})()""")
+        check("every desktop icon sits above the taskbar", allic["below"] == 0,
+              f"{allic['n']} icon(s) in {allic['cols']} column(s), {allic['below']} below the taskbar")
         w = await pg.evaluate("""(()=>{const r=document.querySelector('.win').getBoundingClientRect();
             return {x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};})()""")
         check("EV window fits 1024x700", w["x"] + w["w"] <= 1026 and w["y"] + w["h"] <= 660, json.dumps(w))

@@ -1,4 +1,10 @@
-"""Append new verified missions to missions.json (idempotent: skips titles that already exist)."""
+"""Thêm các mission đã kiểm chứng vào missions.json, bỏ qua mission trùng tiêu đề.
+
+CẢNH BÁO: đây là bản ghi lần đầu soạn nội dung, không phải nguồn sự thật nữa.
+missions.json sau đó đã được biên tập tay (sửa câu chữ, bỏ gạch ngang), nên nếu
+chạy lại tệp này thì phần chữ trong các mission dưới đây sẽ quay về bản cũ. Muốn
+thêm mission mới thì viết thêm vào missions.json, hoặc sửa chữ ở đây trước rồi mới chạy.
+"""
 import json, os
 
 PATH = "/home/user/lab/missions.json"

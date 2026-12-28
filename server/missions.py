@@ -34,17 +34,29 @@ def _match_group(group, text):
     return any(_match_token(o, text) for o in group.split("|"))
 
 
+def _pick(mi, qi):
+    """Lấy đúng bài và đúng câu hỏi, sai số thì báo bằng câu tiếng Việt chứ không để Python ném lỗi."""
+    try:
+        m = MISSIONS[int(mi)]
+    except (IndexError, TypeError, ValueError):
+        raise ValueError("Không có bài nào mang số này.")
+    try:
+        q = m["questions"][int(qi)]
+    except (IndexError, TypeError, ValueError):
+        raise ValueError("Bài này không có câu hỏi mang số đó.")
+    return m, q
+
+
 def check(mi, qi, raw):
-    m = MISSIONS[mi]
-    q = m["questions"][qi]
+    m, q = _pick(mi, qi)
     raw = (raw or "").strip()
     if q.get("type") == "open":
         ok = len(raw) >= 12
         return {
             "correct": ok,
             "open": True,
-            "feedback": ("Đã ghi nhận câu trả lời. Đối chiếu với đáp án mẫu bên dưới rồi tự đánh giá — đây là câu hỏi mở."
-                         if ok else "Câu hỏi mở: hãy viết ít nhất một câu (≥ 12 ký tự) rồi bấm Check."),
+            "feedback": ("Đã ghi nhận câu trả lời. Bạn đối chiếu với đáp án mẫu bên dưới rồi tự đánh giá, vì đây là câu hỏi mở."
+                         if ok else "Câu hỏi mở: hãy viết ít nhất một câu (≥ 12 ký tự) rồi bấm Kiểm tra."),
             "answer": q.get("answer", ""),
         }
     text = norm(raw)
@@ -63,7 +75,7 @@ def check(mi, qi, raw):
             best, best_missing = alt, miss
     if drill:
         return {"correct": False,
-                "feedback": "Chưa khớp — mở file trong Event Viewer (hoặc chạy lệnh gợi ý) rồi đếm lại số liệu."}
+                "feedback": "Chưa khớp. Mở file trong Event Viewer hoặc chạy lệnh gợi ý rồi đếm lại số liệu."}
     hint = ""
     if best_missing:
         hint = "Còn thiếu: " + ", ".join(g.split("|")[0] for g in best_missing)
@@ -93,5 +105,5 @@ def public():
 
 
 def reveal(mi, qi):
-    return {"answer": MISSIONS[mi]["questions"][qi].get("answer", ""),
-            "accept": MISSIONS[mi]["questions"][qi].get("accept", [])}
+    m, q = _pick(mi, qi)
+    return {"answer": q.get("answer", ""), "accept": q.get("accept", [])}

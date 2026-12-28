@@ -10,6 +10,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import ctf as ctfpack
+from . import matrixdata
 from . import missions as missionlib
 from . import shell as lshell
 from . import powershell as ps
@@ -52,7 +54,7 @@ async def basic_auth(request: Request, call_next):
                 return await call_next(request)
         except Exception:
             pass
-    return PlainTextResponse("EVTX Lab — cần đăng nhập (HTTP Basic).", status_code=401,
+    return PlainTextResponse("EVTX Lab cần đăng nhập bằng HTTP Basic.", status_code=401,
                              headers={"WWW-Authenticate": 'Basic realm="EVTX Lab"'})
 
 _sessions = {}
@@ -100,15 +102,25 @@ def api_file(fid: int, offset: int = 0, limit: int = 500, q: str = "", eids: str
     return res
 
 
+def _int(v, what="Tham số"):
+    """Đổi tham số sang số nguyên, sai thì báo bằng câu tiếng Việt, không lộ lỗi Python."""
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what} không hợp lệ.")
+
+
 @app.post("/api/query")
 async def api_query(req: Request):
     try:
         b = await req.json()
     except Exception:
-        return JSONResponse({"error": "body must be JSON"}, status_code=400)
+        return JSONResponse({"error": "Dữ liệu gửi lên phải là JSON."}, status_code=400)
     if not isinstance(b, dict):
-        return JSONResponse({"error": "body must be a JSON object"}, status_code=400)
+        return JSONResponse({"error": "Dữ liệu gửi lên phải là một object JSON."}, status_code=400)
     try:
+        offset = max(0, _int(b.get("offset") or 0, "Vị trí bắt đầu"))
+        limit = min(max(1, _int(b.get("limit") or 500, "Số dòng mỗi trang")), 2000)
         return await asyncio.to_thread(lambda: STORE.query(
             files=b.get("files") or None,
             channel=b.get("channel") or None,
@@ -120,11 +132,13 @@ async def api_query(req: Request):
             sortby=b.get("sortby") or "time",
             tsince=b.get("tsince") or None,
             tuntil=b.get("tuntil") or None,
-            offset=int(b.get("offset") or 0),
-            limit=min(int(b.get("limit") or 500), 2000),
+            offset=offset,
+            limit=limit,
         ))
-    except (TypeError, ValueError) as ex:
-        return JSONResponse({"error": f"bad parameter: {ex}"}, status_code=400)
+    except ValueError as ex:
+        return JSONResponse({"error": str(ex)}, status_code=400)
+    except (TypeError, KeyError) as ex:
+        return JSONResponse({"error": f"Tham số truy vấn không hợp lệ ({ex})."}, status_code=400)
 
 
 @app.get("/api/file/{fid}/download")
@@ -221,21 +235,22 @@ def api_missions(domain: str = ""):
 async def api_mission_check(req: Request):
     b = await req.json()
     try:
-        return missionlib.check(int(b.get("mission")), int(b.get("question")), b.get("input") or "")
-    except Exception as ex:
-        return JSONResponse({"error": f"{type(ex).__name__}: {ex}"}, status_code=400)
+        return missionlib.check(_int(b.get("mission"), "Số bài"), _int(b.get("question"), "Số câu"),
+                                b.get("input") or "")
+    except ValueError as ex:
+        return JSONResponse({"error": str(ex)}, status_code=400)
 
 
 @app.post("/api/missions/reveal")
 async def api_mission_reveal(req: Request):
     b = await req.json()
     try:
-        return missionlib.reveal(int(b.get("mission")), int(b.get("question")))
-    except Exception as ex:
-        return JSONResponse({"error": f"{type(ex).__name__}: {ex}"}, status_code=400)
+        return missionlib.reveal(_int(b.get("mission"), "Số bài"), _int(b.get("question"), "Số câu"))
+    except ValueError as ex:
+        return JSONResponse({"error": str(ex)}, status_code=400)
 
 
-VERSION = "37"
+VERSION = "39"
 
 
 @app.get("/api/cheatsheet")
@@ -244,6 +259,55 @@ def api_cheatsheet():
     path = os.path.join(BASE, "data", "cheatsheet.json")
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
+
+
+@app.get("/api/ctf")
+def api_ctf():
+    """Bộ bài CTF: chỉ câu hỏi, không kèm đáp án/flag."""
+    return ctfpack.public()
+
+
+@app.post("/api/ctf/check")
+async def api_ctf_check(req: Request):
+    b = await req.json()
+    try:
+        return ctfpack.check(_int(b.get("case"), "Số vụ"), _int(b.get("step"), "Số câu"),
+                             b.get("input") or "")
+    except ValueError as ex:
+        return JSONResponse({"error": str(ex)}, status_code=400)
+
+
+@app.post("/api/ctf/reveal")
+async def api_ctf_reveal(req: Request):
+    b = await req.json()
+    try:
+        return ctfpack.reveal(_int(b.get("case"), "Số vụ"), _int(b.get("step"), "Số câu"))
+    except ValueError as ex:
+        return JSONResponse({"error": str(ex)}, status_code=400)
+
+
+@app.post("/api/ctf/flag")
+async def api_ctf_flag(req: Request):
+    """Mở flag: client gửi kèm đáp án của mọi thành phần, server chấm lại rồi mới trả."""
+    b = await req.json()
+    try:
+        return ctfpack.flag(_int(b.get("case"), "Số vụ"), b.get("answers"))
+    except ValueError as ex:
+        return JSONResponse({"error": str(ex)}, status_code=400)
+
+
+@app.get("/api/cookbook")
+def api_cookbook():
+    """Lệnh đặc thù EVTX, đã kiểm kind='ps'/'bash' chạy thật trên dataset này."""
+    path = os.path.join(BASE, "data", "evtx-cookbook.json")
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+@app.get("/api/matrix")
+def api_matrix():
+    """ATT&CK matrix: tactic -> technique -> file -> Event ID (dữ liệu thật) + field/fallback curate."""
+    return matrixdata.build(STORE.files, missionlib.public()["missions"])
 
 
 @app.get("/api/domains")

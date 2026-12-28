@@ -7,6 +7,8 @@ const SignIn = (() => {
   let box = null;
   let onDone = null;
   let clock = null;
+  let ready = false;      /* dataset đã nạp xong chưa */
+  let wantIn = false;     /* người dùng đã bấm đăng nhập khi còn đang nạp */
 
   const pad = (n) => String(n).padStart(2, '0');
   const DAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
@@ -32,12 +34,12 @@ const SignIn = (() => {
           <svg><use href="#i-user"/></svg>
         </div>
         <div class="si-name">lab</div>
-        <div class="si-hint">Một máy duy nhất trong lab — bấm Đăng nhập để vào</div>
-        <button class="si-btn" type="button">Đăng nhập</button>
+        <div class="si-hint">Đang nạp dataset…</div>
+        <button class="si-btn" type="button" disabled>Đăng nhập</button>
       </div>
       <div class="si-corner">
         <span class="si-chip" title="Máy trong lab"><svg><use href="#i-pc"/></svg> WIN-LAB</span>
-        <span class="si-chip p-dim">Windows 11 · Event Log Lab</span>
+        <span class="si-chip p-dim">Windows 11</span>
       </div>`;
     document.getElementById('desktop').appendChild(box);
     tick();
@@ -48,6 +50,7 @@ const SignIn = (() => {
     box.querySelector('.si-btn').addEventListener('click', (e) => { e.stopPropagation(); go(); });
     document.addEventListener('keydown', onKey);
     box.querySelector('.si-btn').focus();
+    paintReady();
   }
 
   function onKey(e) {
@@ -58,8 +61,31 @@ const SignIn = (() => {
     }
   }
 
+  /* ready(true) do boot gọi khi /api/index đã nạp xong → nút Đăng nhập bấm được.
+     Nếu người dùng đã bấm trước đó thì vào luôn, không bắt bấm lại. */
+  function paintReady() {
+    if (!box) return;
+    const b = box.querySelector('.si-btn');
+    const hint = box.querySelector('.si-hint');
+    if (!b) return;
+    b.disabled = !ready;
+    b.textContent = ready ? 'Đăng nhập' : 'Đang nạp dataset…';
+    if (hint) {
+      hint.textContent = ready
+        ? 'Đây là máy WIN-LAB, bấm Đăng nhập mà vào'
+        : 'Đang nạp 278 file .evtx, 37.364 event…';
+    }
+    if (ready && wantIn) { wantIn = false; enter(); }
+  }
+
+  function setReady(v) {
+    ready = !!v;
+    paintReady();
+  }
+
   function enter() {
     if (!box || box.classList.contains('leaving')) return;
+    if (!ready) { wantIn = true; return; }   /* bấm sớm: đợi nạp xong rồi vào */
     box.classList.add('leaving');
     document.removeEventListener('keydown', onKey);
     clearInterval(clock);
@@ -78,5 +104,5 @@ const SignIn = (() => {
     document.body.classList.add('at-signin');
   }
 
-  return { show, enter, get visible() { return !!box; } };
+  return { show, enter, ready: setReady, get visible() { return !!box; }, get isReady() { return ready; } };
 })();
