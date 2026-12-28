@@ -1,3 +1,9 @@
+"""Đo hình học cửa sổ terminal bằng Playwright.
+
+In ra toạ độ và kích thước các cửa sổ đang mở, chiều rộng tài liệu và khung
+cuộn của terminal, để bắt lỗi tràn ngang hoặc cuộn sai. Không tạo ảnh.
+Chạy khi server đã bật ở cổng 8099.
+"""
 import asyncio
 from playwright.async_api import async_playwright
 

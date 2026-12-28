@@ -6,14 +6,29 @@ const App = {
     this.caseSet.add(id);
     this.paintCase();
   },
+  toggleCase(id) {
+    if (this.caseSet.has(id)) this.caseSet.delete(id);
+    else this.caseSet.add(id);
+    this.paintCase();
+    return this.caseSet.has(id);
+  },
   clearCase() { this.caseSet.clear(); this.paintCase(); },
   caseFiles() { return Array.from(this.caseSet); },
   paintCase() {
     const box = document.getElementById('case-ind');
     if (!box) return;
     const n = this.caseSet.size;
-    box.textContent = n ? `case: ${n} log(s)` : 'case: (none)';
+    box.textContent = n ? `đang mở ${n} log` : 'chưa mở vụ nào';
     box.style.color = n ? '#9ae6b4' : '#9fb6d4';
+    /* trước đây chỉ thêm được vào vụ mà không có cách nào bỏ ra: bấm vào chỉ báo để xoá */
+    box.title = n ? 'Bấm để xoá vụ đang mở' : 'Mở một file trong EVTX Dataset rồi bấm “Thêm vào vụ”';
+    box.style.cursor = n ? 'pointer' : 'default';
+    box.onclick = () => {
+      if (!this.caseSet.size) return;
+      if (!confirm(`Xoá vụ đang mở (${this.caseSet.size} log khỏi vụ)?`)) return;
+      this.clearCase();
+      WM.toast('Đã xoá vụ đang mở.');
+    };
   },
 };
 
@@ -26,7 +41,7 @@ function openTerminal(kind, x, y) {
   const pos = WM.nextPos(w, h);       /* cascade from the top-left, like real Windows */
   WM.create({
     id,
-    title: kind === 'ps' ? 'Windows PowerShell' : 'Ubuntu — bash',
+    title: kind === 'ps' ? 'Windows PowerShell' : 'Linux shell (bash)',
     domain: null,   /* shell là công cụ dùng chung, không thuộc domain nào */
     icon: kind === 'ps' ? 'i-ps' : 'i-term',
     w, h,
@@ -40,80 +55,50 @@ function openReadme() {
   if (WM.exists('readme')) { WM.focus('readme'); return; }
   const body = el('div', 'readme');
   body.innerHTML = `
-    <h2>EVTX Lab — Windows Event Log Playground</h2>
-    <p>Web app mô phỏng <b>Event Viewer</b> của Windows và 2 shell thật (PowerShell mô phỏng + bash sandbox) trên
-    toàn bộ <b>278 file .evtx / 37.364 event</b> của dataset <i>sbousseaden/EVTX-ATTACK-SAMPLES</i>.</p>
+    <h2>Hướng dẫn dùng lab</h2>
+    <p>Máy này là một Windows giả lập, trong ổ có 278 file .evtx thật lấy từ bộ mẫu EVTX-ATTACK-SAMPLES.
+    Mỗi file là một vụ tấn công đã cắt gọn nên ít nhiễu hơn log ngoài đời, tiện cho người mới tập đọc. Có
+    mười cửa sổ, mỗi cửa sổ lo một việc.</p>
 
-    <h3>1. Event Viewer (app chính)</h3>
-    <ul>
-      <li><b>File → Open Saved Log…</b> để mở 1 file .evtx (giống Windows). File đã mở xuất hiện dưới <b>Saved Logs</b>.</li>
-      <li>Chọn channel ở cây trái (<b>Windows Logs → Security/System</b>, hoặc <b>Applications and Services Logs → Microsoft → Windows → Sysmon</b>…)
-        để xem event của channel đó trong các file đang mở.</li>
-      <li><b>Click 1 event</b> → khung <b>Preview</b> dưới danh sách hiện ngay message đầy đủ (tab <b>General</b>: message + 11 field
-        Log Name/Source/Event ID/Level/User/OpCode/Logged/Task Category/Keywords/Computer/Record ID; tab <b>Details</b>: cây field đầy đủ).</li>
-      <li><b>Double-click</b> hoặc <b>Enter</b> → hộp <b>Event Properties</b>: <b>General</b> = message đầy đủ + toàn bộ field,
-        <b>Details</b> = <b>Friendly View</b> (cây System/EventData) hoặc <b>XML View</b> (đúng XML gốc của event), có nút Copy và ◀/▶ Next.</li>
-      <li><b>Action → Filter Current Log…</b> (Ctrl+F): lọc theo Level, Provider, Event ID (include/exclude),
-        khoảng thời gian (<i>Logged</i>) và text; tab <b>XML</b> hiện query tương đương với <code>Get-WinEvent</code>/<code>jq</code>.</li>
-      <li>Click <b>tiêu đề cột</b> để sắp xếp (Level / Date and Time / Source / Event ID / Task Category) — sắp xếp trên toàn bộ log, không chỉ trang đang tải.</li>
-      <li>Phím <code>↑</code>/<code>↓</code> di chuyển giữa các event, <code>Enter</code> mở Event Properties, <code>F5</code> refresh,
-        <code>Ctrl+F</code> filter. Kéo thanh giữa để đổi chiều cao khung Preview (<b>View → Preview pane</b> để ẩn/hiện).</li>
-      <li>Cuộn xuống để tải thêm event (mỗi lần 400). Status bar ghi số event, số đã tải, filter đang áp dụng; giờ hiển thị theo UTC+7.</li>
-    </ul>
+    <p>Event Viewer đọc log như bản của Windows: cây channel nằm bên trái, bấm một event thì khung dưới hiện
+    message đầy đủ, bấm đúp để mở Event Properties và xem XML gốc ở tab Details. Còn EVTX Dataset liệt
+    kê cả 278 file kèm máy nào, channel nào, bao nhiêu event, chạy từ giờ nào đến giờ nào và mã SHA256, để
+    bạn chọn file trước khi mở.</p>
 
-    <h3>2. Terminal = shell thật (prompt nằm trong luồng, không có ô nhập ở đáy)</h3>
-    <ul>
-      <li>Mở <b>Windows PowerShell</b> / <b>Linux shell</b>: dòng nhắc nằm ngay <b>dòng đầu</b>; gõ inline sau dấu nhắc,
-        Enter là dòng lệnh “đóng băng” lại và prompt mới xuất hiện ngay dưới output cuối cùng.</li>
-      <li><code>↑</code>/<code>↓</code> lịch sử · <code>Tab</code> autocomplete lệnh &amp; tên file · <code>Ctrl+L</code>/<code>clear</code>/<code>cls</code>
-        xoá màn hình (prompt về dòng 1) · <code>Ctrl+C</code> huỷ dòng đang gõ · <code>Ctrl+U</code> xoá nhanh dòng.</li>
-      <li>Bôi đen để copy output bình thường — terminal không giật focus khi bạn đang chọn text.</li>
-    </ul>
+    <p>Lab Missions là phần chấm điểm. Mỗi bài một file, vài câu hỏi, gõ đáp án rồi bấm Kiểm tra. Trong đó có
+    chế độ Thi thử 15 phút, đề bốc ngẫu nhiên và không xem được gợi ý.</p>
 
-    <h3>3. Tư duy lệnh: bộ khung lõi + pipe (không học thuộc từng lệnh)</h3>
-    <p style="font-size:11.5px">Nhớ 4 nhóm: <b>Đổ dữ liệu → Lọc → Gom nhóm/Đếm → Giải mã/Soi byte</b>. Mở
-      <b>CLI Cheatsheet</b> trên desktop để xem đủ 4 nhóm, mỗi dòng bấm <i>chạy</i> được ngay.</p>
-    <pre># 1. đổ dữ liệu ra (JSONL — pipe được cho mọi thứ)
-evtx_dump "evtx/*UACME_22*" -n 3
-chainsaw hunt "evtx/*lsass_mimikatz*"
-gw -FilterHashtable @{Path='*DE_1102*'; Id=1102} | fl
+    <p>CTF ghép flag ra đề giống đề thi thật. Mỗi vụ hỏi những thành phần rời nhau của cùng một vụ việc:
+    máy nào, tài khoản nào, Event ID nào, tiến trình nào, liên lạc ra địa chỉ nào, lúc mấy giờ. Trả lời đủ
+    thì ghép ra flag. Còn ATT&amp;CK Matrix là bản đồ điều tra, chọn một kỹ thuật tấn công rồi xem nó để lại
+    dấu vết ở file nào, Event ID nào, cần soi trường nào, kèm hai event thật của chính file đó để đối chiếu.</p>
 
-# 2. lọc
-evtx_dump "evtx/*UACME_22*" | jq -r 'select(.EventID==10) | .EventData.GrantedAccess'
-evtx_dump "evtx/*UACME_22*" | rg -i -c consent
-gw -FilterHashtable @{Path='*UACME_22*'} | ? { $_.Image -like '*consent*' } | ft TimeCreated,Image
+    <p>CLI Cheatsheet dạy bốn động tác dùng cho mọi loại dữ liệu: lấy dòng dữ liệu, lọc, gom nhóm đếm, giải
+    mã. Bấm một dòng là lệnh chạy thật trong terminal. Lệnh riêng cho file .evtx nằm ở cửa sổ Lệnh EVTX, xếp
+    theo tình huống hay gặp: kiểm tra file, hỏi đúng trường, dựng timeline, sự kiện đặc thù, trích IOC.</p>
 
-# 3. gom nhóm / đếm
-evtx_dump "evtx/*UACME_22*" | jq -r .EventID | sort -n | uniq -c | sort -rn
-gw -FilterHashtable @{Path='*UACME_22*'} | group Id | sort Count -desc | ft Count,Name
+    <p>Windows PowerShell và Linux shell đều chạy thật. Bên PowerShell có Get-WinEvent cùng Where-Object,
+    Select-Object, Group-Object; bên bash có evtx_dump, chainsaw, hayabusa, jq. Bên nào cũng đi tới cùng một
+    đáp án, vì lab chấm theo giá trị trả lời chứ không theo lệnh bạn gõ.</p>
 
-# 4. giải mã / soi byte
-printf '%s' 'VQBBAEMATQBFAC4AZQB4AGUA' | base64 -d | iconv -f utf-16le -t utf8
-xxd -l 64 "evtx/Privilege Escalation/Sysmon_UACME_22.evtx"</pre>
-    <p style="font-size:11.5px">Mỗi bước chạy thật trên dataset: cùng một câu hỏi có thể giải bằng
-      <code>evtx_dump|jq</code>, <code>evtx_dump|grep</code>, <code>chainsaw</code>, <code>hayabusa</code> hay
-      <code>Get-WinEvent|Where-Object</code> — điểm chấm theo <b>giá trị</b>, không theo lệnh bạn dùng.</p>
-    <p style="font-size:11.5px"><b>Đã hỗ trợ</b> · PowerShell: Get-WinEvent (-Path, -LogName,
-      -FilterHashtable <i>kể cả Path=</i>, -FilterXPath, -MaxEvents), Where/Select/Group/Sort/Measure/Format-Table/Format-List,
-      Select-String, Get-Content, Get-Help, Get-Command, ConvertTo-Json, Export-Csv.
-      · bash: evtx_dump (JSONL/--native/--xml), chainsaw (dump/search/hunt), hayabusa (search/csv-timeline/json-timeline),
-      jq, grep, rg, sort, uniq, awk, cut, wc, base64, iconv, xxd, hd, file, strings, python3.</p>
+    <h3>Chấm điểm</h3>
+    <p>Đáp án so theo giá trị nên Administrator, administrator hay IEWIN7\\Administrator đều tính đúng. Câu
+    tự luận thì hiện đáp án mẫu để bạn tự chấm. Điểm lưu trong trình duyệt của bạn, nút Xoá điểm nằm ở góc phải
+    cửa sổ bài tập.</p>
 
-    <h3>4. Event ID / Sysmon ID cần thuộc</h3>
-    <table>
-      <tr><th>Security</th><td>4624 logon (LogonType 2/3/10) · 4625 fail · 4648 explicit creds · 4672 special privs · 4688 process create ·
-        4697/7045 service install · 4698 task · 4720 user · 4728/4732 group · 4768/4769 Kerberos · 4662 DCSync · 4663 object access ·
-        5145 detailed file share · 1102 log cleared</td></tr>
-      <tr><th>Sysmon</th><td>1 process · 3 network · 7 image load · 8 CreateRemoteThread · 10 ProcessAccess (LSASS) · 11 file create ·
-        12/13/14 registry · 17/18 pipe · 19/20/21 WMI · 22 DNS · 25 tampering</td></tr>
-      <tr><th>Khác</th><td>PowerShell 4104 · BITS 3/4/59/60 · RDP 1149, RdpCoreTS 104/131/168 · System 7045/7036/104 · Defender 1116/1117</td></tr>
-    </table>
+    <h3>Phím tắt</h3>
+    <p>Trong Event Viewer, phím lên xuống đổi event, Enter mở Event Properties, F5 tải lại, Ctrl+F mở bộ lọc.
+    Trong terminal, phím lên xuống lấy lại lệnh cũ, Tab tự hoàn thành, Ctrl+L xoá màn hình, Ctrl+C bỏ dòng
+    đang gõ.</p>
 
-    <h3>5. Ba câu hỏi cho mọi event</h3>
-    <p><b>Ai/cái gì</b> (SubjectUserName, User, Image, LogonId) → <b>làm gì/với cái gì</b> (CommandLine, TargetObject, GrantedAccess, ServiceName) →
-      <b>từ đâu/khi nào</b> (IpAddress, WorkstationName, UtcTime, LogonType). Thiếu 1 trong 3 = phải tìm event bù ở channel khác.</p>
-    <p style="color:#666;font-size:11px">Dataset: GPL, tác giả Samir Bousseaden. App này là môi trường lab, không phải sản phẩm DFIR thật.</p>`;
-  WM.create({ id: 'readme', title: 'How to use this lab', icon: 'i-doc', w: 820, h: 660, x: 200, y: 26, body });
+    <h3>Mấy điều nên biết</h3>
+    <p>Event Viewer hiện giờ theo UTC+7 còn dữ liệu trong file là UTC, lệch nhau 7 tiếng. Muốn tập với file
+    nhiều nhiễu thì mở những file lớn nhất trong nhóm Credential Access. Dataset theo giấy phép GPL của Samir
+    Bousseaden.</p>
+    <p>Cửa sổ Event Viewer giữ nhãn tiếng Anh vì nó nhại bản Windows thật, bạn sẽ gặp đúng những chữ đó trên
+    máy thật. Các cửa sổ còn lại đều tiếng Việt.</p>
+    <p class="help-foot">Lab để học nghề, không phải công cụ DFIR đem ra dùng trong công việc thật.</p>`;
+  WM.create({ id: 'readme', title: 'Hướng dẫn dùng lab', icon: 'i-help', w: 840, h: 680, x: 170, y: 26, body });
 }
 
 /* ---------------- desktop icons ---------------- */
@@ -227,9 +212,19 @@ const Start = (() => {
 })();
 
 /* ---------------- boot ---------------- */
+/* Thứ tự quan trọng: màn hình đăng nhập (khoá máy) phải hiện NGAY, trước khi nạp
+   dataset — người học không được thấy desktop / cửa sổ app trước khi đăng nhập.
+   Dataset nạp song song trong lúc còn ở màn hình khoá, nên bấm Đăng nhập là vào
+   thẳng, không có màn "loading" thứ hai. */
 (async function boot() {
+  const _startParam = new URLSearchParams(location.search).get('start');
+  const skipLock = _startParam === '0';        /* chỉ dùng cho tools/audit_*.py */
+
+  if (!skipLock) SignIn.show(() => { openEventViewer(); bootToast(); });
+
   await Domains.load();
   paintIcons();
+
   document.querySelector('.tb-start').onclick = (e) => { e.stopPropagation(); Start.toggle(); };
   document.querySelector('.tb-search').onclick = (e) => { e.stopPropagation(); Start.toggle(true); };
   document.querySelector('.tb-showdesk').onclick = () => $$('#windows > .win').forEach((w) => WM.minimize(w.dataset.winId));
@@ -247,24 +242,23 @@ const Start = (() => {
     await EV.loadIndex();
   } catch (e) {
     WM.toast('Không tải được dataset index: ' + esc(e.message));
+    if (!skipLock) SignIn.ready(true);        /* vẫn cho vào, chỉ thiếu dataset */
     return;
   }
-  /* Mặc định: màn hình đăng nhập của Windows trước, rồi mới vào desktop.
-     (tools/audit_*.py và ui_shots.py dùng ?start=0 để vào thẳng.) */
-  const _startParam = new URLSearchParams(location.search).get('start');
-  if (_startParam === '0') {
+  if (!skipLock) SignIn.ready(true);          /* nút Đăng nhập bấm được */
+
+  if (skipLock) {
     openEventViewer();
     bootToast();
-  } else {
-    SignIn.show(() => { openEventViewer(); bootToast(); });
   }
 })();
 
 function bootToast() {
   setTimeout(() => {
     const ev = Domains.get('evtx');
-    const st = (ev && ev.stats) || { files: 278, events: 37364, unit: 'saved log' };
-    WM.toast('Lab sẵn sàng: <b>' + st.files + ' ' + (st.unit || 'log') + 's</b> · <b>' +
-      (st.events || 0).toLocaleString() + ' events</b>. Thử <b>Lab Missions</b> hoặc double-click 1 file trong <b>EVTX Dataset</b>.', 6000);
+    const st = (ev && ev.stats) || { files: 278, events: 37364 };
+    WM.toast('Đã nạp <b>' + st.files + ' file log</b> với <b>' +
+      (st.events || 0).toLocaleString() + ' event</b>. Muốn có bài làm ngay thì mở <b>Lab Missions</b>, ' +
+      'hoặc bấm đúp một file trong <b>EVTX Dataset</b> để mở nó trong Event Viewer.', 6000);
   }, 700);
 }

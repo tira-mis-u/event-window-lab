@@ -307,7 +307,7 @@ def m_1102(d, s):
         f"\tDomain Name:\t\t{unknown(g(d,'SubjectDomainName'))}\n"
         f"\tLogon ID:\t\t{unknown(g(d,'SubjectLogonId'))}\n\n"
         "Clearing the security log destroys the evidence an attacker just created. Correlate the Subject "
-        "account with preceding logons and with the System log (Event ID 104) — both should be reviewed."
+        "account with preceding logons and with the System log (Event ID 104); both should be reviewed."
     )
 
 
@@ -577,7 +577,7 @@ def m_rdp104(d, s):
         "The client time zone redirection is set.\n\n"
         f"Timezone Bias Hour: {unknown(g(d,'TimezoneBiasHour','param1'))}\n"
         f"Client IP: {unknown(g(d,'ClientIP'))}\n\n"
-        "RdpCoreTS 104 records the RDP client's time zone bias — useful to geolocate the client and to link "
+        "RdpCoreTS 104 records the RDP client's time zone bias, useful to geolocate the client and to link "
         "sessions even when the Security log is quiet."
     )
 

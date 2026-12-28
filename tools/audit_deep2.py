@@ -4,6 +4,7 @@
 Run:  python3 tools/audit_deep2.py          (needs the server on :8099)
 """
 import asyncio
+import json
 import sys
 import time
 
@@ -221,18 +222,96 @@ async def main():
         api = await pg.evaluate("""(async()=>{const j=async(u,o)=>(await fetch(u,o)).json();
             const h=await j('/api/health'); const v=await j('/api/version');
             const idx=await j('/api/index'); const mi=await j('/api/missions');
-            const ch=await j('/api/cheatsheet');
+            const ch=await j('/api/cheatsheet'); const mx=await j('/api/matrix');
+            const cf=await j('/api/ctf'); const cb=await j('/api/cookbook');
             const q=await j('/api/query',{method:'POST',headers:{'Content-Type':'application/json'},
                  body:JSON.stringify({eids:[4688],limit:5})});
             return {ok:h.ok, files:h.files, ver:v.version, files2:idx.files.length,
                     ev:idx.stats.events, missions:mi.missions? mi.missions.length : (Array.isArray(mi)?mi.length:0),
-                    cheat: (ch.groups || []).length, q:q.events? q.events.length : -1};})()""")
+                    cheat: (ch.groups || []).length, q:q.events? q.events.length : -1,
+                    mxTech: (mx.techniques||[]).length, mxFields: Object.keys(mx.fields||{}).length,
+                    mxNoEid: (mx.techniques||[]).filter(t=>!t.eventIds||!Object.keys(t.eventIds).length).length,
+                    ctfCases: (cf.cases||[]).length, ctfQ: (cf.stats||{}).questions||0,
+                    ctfLeak: (cf.cases||[]).some(c=>(c.steps||[]).some(st=>'accept' in st || 'answer' in st)) || (cf.cases||[]).some(c=>'flag' in c),
+                    cookRows: (cb.groups||[]).reduce((a,g)=>a+(g.rows||[]).length,0),
+                    cookKinds: [...new Set((cb.groups||[]).flatMap(g=>(g.rows||[]).map(r=>r.kind)))].sort().join(',')};})()""")
         check("/api/health ok", api["ok"] is True, str(api.get("files")))
         check("/api/index lists 278 logs", api["files2"] == 278, str(api["files2"]))
         check("/api/missions returns the mission set", api["missions"] > 200, str(api["missions"]))
         check("/api/cheatsheet returns 4 groups", api["cheat"] == 4, str(api["cheat"]))
         check("/api/query event-id filter works", api["q"] > 0, str(api["q"]))
+        check("/api/matrix has techniques + field map", api["mxTech"] >= 30 and api["mxFields"] >= 40,
+              f"tech={api['mxTech']} fields={api['mxFields']}")
+        check("/api/matrix every technique has real event ids", api["mxNoEid"] == 0, f"missing={api['mxNoEid']}")
+        check("/api/ctf has 200+ cases with component questions",
+              api["ctfCases"] >= 200 and api["ctfQ"] >= 800, f"cases={api['ctfCases']} questions={api['ctfQ']}")
+        check("/api/ctf never ships answers or flags to the browser", api["ctfLeak"] is False, f"leak={api['ctfLeak']}")
+        check("/api/cookbook rows + kinds", api["cookRows"] >= 25, f"rows={api['cookRows']} kinds={api['cookKinds']}")
         check("no page errors on boot", not pg.errors, str(pg.errors[:2]))
+        await b.close()
+
+        # ------------------------------------------------- I. flag CTF + vụ đang mở (round 20)
+        section("[I] Flag CTF khoá theo đáp án · nút Chép · vụ đang mở bỏ ra được")
+        b, pg = await boot(p, tag="I")
+        pg.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
+        ctf = await pg.evaluate("""(async()=>{
+            const j=async(u,o)=>(await fetch(u,o)).json();
+            const d=await j('/api/ctf'); const c=d.cases[0]; const ans=[];
+            for (let i=0;i<c.steps.length;i++){
+              ans.push((await j('/api/ctf/reveal',{method:'POST',headers:{'Content-Type':'application/json'},
+                        body:JSON.stringify({case:c.id,step:i})})).answer);
+            }
+            const st={[c.id]:{}}, as={[c.id]:{}};
+            c.steps.forEach((_,i)=>{ st[c.id][i]='ok'; as[c.id][i]=ans[i]; });
+            localStorage.setItem('evtxlab.ctf.v1', JSON.stringify(st));
+            localStorage.setItem('evtxlab.ctf.answers.v1', JSON.stringify(as));
+            return {id:c.id, n:c.steps.length};})()""")
+        await pg.reload(wait_until="networkidle")
+        await pg.wait_for_timeout(1600)
+        await pg.evaluate("openCtf()")
+        await pg.wait_for_timeout(2000)
+        await pg.click(".ct-item .ct-item-n, .ct-item")
+        await pg.wait_for_timeout(1500)
+        flag_txt = await pg.evaluate("(document.querySelector('.ct-flag')||{}).textContent||''")
+        check("CTF: có đáp án đúng thì mở được flag", "flag{" in flag_txt, flag_txt.strip()[:60])
+        await pg.evaluate("localStorage.removeItem('evtxlab.ctf.answers.v1')")
+        await pg.evaluate("document.querySelectorAll('.win .wbtn.close').forEach(b=>b.click())")
+        await pg.wait_for_timeout(400)
+        await pg.evaluate("openCtf()")
+        await pg.wait_for_timeout(1800)
+        await pg.click(".ct-item .ct-item-n, .ct-item")
+        await pg.wait_for_timeout(1200)
+        flag_txt2 = await pg.evaluate("(document.querySelector('.ct-flag')||{}).textContent||''")
+        check("CTF: thiếu đáp án thì flag bị khoá", "flag{" not in flag_txt2 and "🔒" in flag_txt2,
+              flag_txt2.strip()[:60])
+
+        await pg.evaluate("document.querySelectorAll('.win .wbtn.close').forEach(b=>b.click())")
+        await pg.wait_for_timeout(400)
+        await pg.evaluate("openCheatsheet()")
+        await pg.wait_for_timeout(1400)
+        await pg.evaluate("document.querySelectorAll('#toast .toast').forEach(n=>n.remove())")
+        await pg.click(".win[data-win-id='cheat'] .cheat-copy")
+        await pg.wait_for_timeout(500)
+        toast = await pg.evaluate("(document.querySelector('#toast .toast:last-child')||{}).textContent||''")
+        check("Cheatsheet: nút Chép chép được lệnh", "chép" in toast.lower() or "clipboard" in toast.lower(),
+              toast.strip()[:50])
+
+        await pg.evaluate("openExplorer()")
+        await pg.wait_for_timeout(1500)
+        await pg.evaluate("document.querySelector('.exp-file').click()")
+        await pg.wait_for_timeout(600)
+        first = await pg.evaluate("document.querySelector('#btn-case').textContent")
+        await pg.evaluate("document.querySelector('#btn-case').click()")
+        await pg.wait_for_timeout(500)
+        second = await pg.evaluate("document.querySelector('#btn-case').textContent")
+        ind1 = await pg.evaluate("document.querySelector('#case-ind').textContent")
+        await pg.evaluate("document.querySelector('#btn-case').click()")
+        await pg.wait_for_timeout(500)
+        ind2 = await pg.evaluate("document.querySelector('#case-ind').textContent")
+        check("vụ: nút đổi Thêm vào vụ ↔ Bỏ khỏi vụ", "Thêm" in first and "Bỏ" in second, f"{first}|{second}")
+        check("vụ: chỉ báo trên taskbar cập nhật và bỏ ra được",
+              "1" in ind1 and "chưa" in ind2, f"{ind1} → {ind2}")
+        check("no page errors in flag/case flow", not pg.errors, str(pg.errors[:2]))
         await b.close()
 
     print("\n================ RESULT ================")

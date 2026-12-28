@@ -1,3 +1,8 @@
+"""Chạy thử engine PowerShell của lab trên vài câu lệnh mẫu.
+
+Không cần trình duyệt: gọi thẳng server.powershell với STORE của dataset, in ra
+kết quả từng lệnh để soát parser. Dùng khi sửa parser, không dùng để chấm điểm.
+"""
 import sys, time
 sys.path.insert(0, '/home/user/lab')
 from server.store import STORE

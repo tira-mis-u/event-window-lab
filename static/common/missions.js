@@ -12,11 +12,22 @@ function missionSaveState(s) {
   try { localStorage.setItem(MISSION_STATE_KEY, JSON.stringify(s)); } catch (e) { }
 }
 
-async function openMissions() {
-  if (WM.exists('missions')) { WM.focus('missions'); return; }
+async function openMissions(opts) {
+  const wantFile = (opts && opts.file) || '';
+  if (WM.exists('missions')) {
+    WM.focus('missions');
+    const target = wantFile && Array.from(document.querySelectorAll('.mission')).find(
+      (c) => c.dataset.file === wantFile);
+    if (target) {
+      target.classList.add('open');
+      target.scrollIntoView({ block: 'center' });
+      target.querySelector('header').click();
+    }
+    return;
+  }
   const body = el('div', 'missions');
   body.innerHTML = '<div class="lv-empty">Đang tải bài tập…</div>';
-  const win = WM.create({ id: 'missions', title: 'Lab — Missions', icon: 'i-mission', w: 1000, h: 740, x: 110, y: 20, body });
+  const win = WM.create({ id: 'missions', title: 'Lab Missions', icon: 'i-mission', w: 1000, h: 740, x: 110, y: 20, body });
 
   let data;
   try {
@@ -56,9 +67,14 @@ async function openMissions() {
     </select>
     <select id="m-tactic"><option value="">Mọi tactic</option></select>
     <label class="m-check"><input type="checkbox" id="m-todo"> Chưa xong</label>
+    <button class="btn" id="m-exam" style="min-width:0">Thi thử 15′</button>
     <button class="btn" id="m-expand" style="min-width:0">Mở tất cả</button>
     <button class="btn" id="m-collapse" style="min-width:0">Thu gọn</button>`;
   body.appendChild(bar);
+
+  const examBar = el('div', 'm-exambar');
+  examBar.style.display = 'none';
+  body.appendChild(examBar);
 
   const list = el('div', 'm-list');
   body.appendChild(list);
@@ -89,10 +105,11 @@ async function openMissions() {
       bar.querySelector('#m-tactic').appendChild(o);
     });
 
-  intro.innerHTML = `<b>${MS.length} bài · ${totalQ} câu hỏi · phủ ${new Set(MS.map((m) => m.file)).size} file .evtx</b><br>
-    <b>${nDeep} bài phân tích sâu</b> (từng kỹ thuật ATT&CK, câu hỏi điều tra) + <b>${MS.length - nDeep} bài drill nhanh</b>
-    (đọc đúng số liệu cơ bản của từng file còn lại). Bấm tiêu đề để mở bài. Điều tra bằng
-    <i>Open file</i>, hoặc mở <i>Hint + lệnh gợi ý</i> rồi bấm <i>chạy</i> một trong 3 lệnh ngắn (đếm → xem 5 event đầu → lọc theo ID). Gõ trả lời rồi <i>Check</i> (hoặc Enter). Điểm lưu trên máy bạn.`;
+  intro.innerHTML = `<b>${MS.length} bài, ${totalQ} câu hỏi, phủ ${new Set(MS.map((m) => m.file)).size} file .evtx</b>.
+    Trong đó ${nDeep} bài phân tích sâu đi theo từng kỹ thuật ATT&CK, ${MS.length - nDeep} bài còn lại là drill
+    nhanh để đọc đúng số liệu cơ bản của mỗi file. Bấm tiêu đề để mở bài, mở file bằng <i>Mở file</i> rồi tự
+    điều tra, hoặc mở <i>Gợi ý và lệnh</i> và bấm chạy một trong ba lệnh ngắn: đếm số event, xem 5 event
+    đầu, lọc theo ID. Gõ đáp án rồi bấm <i>Kiểm tra</i> hoặc Enter. Điểm lưu trong máy bạn.`;
 
   function countOks() {
     let n = 0;
@@ -121,7 +138,7 @@ async function openMissions() {
     scoreBox.innerHTML = `<div class="m-score-num">${n}/${denom}</div>
       <div class="m-score-lab">câu đúng${dName ? ' · ' + esc(dName) : ''} · ${pctTxt}%</div>
       <div class="m-bar"><div class="m-bar-in" style="width:${Math.max(pct, 1)}%"></div></div>
-      <button class="btn" id="m-reset" style="margin-top:7px;min-width:0;height:22px;font-size:11px">Reset điểm</button>`;
+      <button class="btn" id="m-reset" style="margin-top:7px;min-width:0;height:22px;font-size:11px">Xoá điểm</button>`;
     scoreBox.querySelector('#m-reset').onclick = () => {
       if (!confirm('Xoá toàn bộ điểm đã làm?')) return;
       Object.keys(state).forEach((k) => delete state[k]);
@@ -167,7 +184,7 @@ async function openMissions() {
     mbody.appendChild(fileLine);
 
     const row = el('div', 'mrow');
-    const bOpen = el('button', 'btn primary', 'Open file');
+    const bOpen = el('button', 'btn primary', 'Mở file');
     bOpen.onclick = async () => {
       if (!EV.files) await EV.loadIndex();
       const f = EV.files.find((x) => x.path === m.file) || EV.files.find((x) => x.name === m.file.split('/').pop());
@@ -190,7 +207,7 @@ async function openMissions() {
     }
     const bRun = el('button', 'btn', 'Chạy lệnh 1');
     bRun.onclick = () => { if (psCmds.length) runCmd('ps', psCmds[0]); };
-    const bHint = el('button', 'btn', 'Hint + lệnh gợi ý');
+    const bHint = el('button', 'btn', 'Gợi ý và lệnh');
     const hintBox = el('div', 'mhint');
     hintBox.style.display = 'none';
     const hintTxt = el('div', 'mhint-text');
@@ -203,20 +220,22 @@ async function openMissions() {
       list.forEach((c, i) => {
         const cli = el('div', 'mcmd');
         const code = el('code', '', esc(c));
-        const run = el('button', 'btn mcmd-run', 'chạy');
+        const run = el('button', 'btn mcmd-run', 'Chạy');
         run.onclick = () => runCmd(kind, c);
         cli.append(el('span', 'mcmd-n', String(i + 1)), code, run);
         cl.appendChild(cli);
       });
       hintBox.appendChild(cl);
     }
-    cmdGroup('PowerShell — object pipeline', 'ps', psCmds);
-    cmdGroup('Linux shell — text/JSON pipeline', 'bash', shCmds);
+    cmdGroup('PowerShell, pipeline trên object', 'ps', psCmds);
+    cmdGroup('Linux shell, pipeline văn bản và JSON', 'bash', shCmds);
     const altNote = el('div', 'mcmd-note');
-    altNote.innerHTML = 'Câu trả lời được chấm theo <b>giá trị</b>, không theo lệnh — dùng <code>jq</code>, <code>grep/rg</code>, ' +
+    altNote.innerHTML = 'Câu trả lời được chấm theo <b>giá trị</b>, không theo lệnh. Dùng <code>jq</code>, <code>grep/rg</code>, ' +
       '<code>chainsaw</code> hay <code>Where-Object</code> cách nào cũng được.';
     hintBox.appendChild(altNote);
     bHint.onclick = () => { hintBox.style.display = hintBox.style.display === 'none' ? '' : 'none'; };
+    bRun.classList.add('m-runbtn');
+    bHint.classList.add('m-hintbtn');
     row.append(bOpen, bRun, bHint);
     mbody.append(row, hintBox);
 
@@ -272,7 +291,7 @@ async function openMissions() {
     input.type = 'text';
     input.placeholder = q.place || 'Nhập câu trả lời…';
     input.spellcheck = false;
-    const bCheck = el('button', 'btn', 'Check');
+    const bCheck = el('button', 'btn', 'Kiểm tra');
     const bShow = el('a', 'q-link', 'Xem đáp án');
     irow.append(input, bCheck, bShow);
     const fb = el('div', 'q-fb');
@@ -323,7 +342,7 @@ async function openMissions() {
           fb.className = 'q-fb ok';
           fb.innerHTML = `<b>✓ ${esc(d.feedback)}</b>`;
           input.classList.remove('bad');
-          if (q.type === 'open') ans.appendChild(selfMarkButton('Tôi trả lời đúng — tính điểm'));
+          if (q.type === 'open') ans.appendChild(selfMarkButton('Tôi trả lời đúng, tính điểm'));
           else markOk();
         } else {
           fb.className = 'q-fb bad';
@@ -346,7 +365,7 @@ async function openMissions() {
       ans.dataset.manual = '1';
       ans.innerHTML = `<b>Đáp án</b>${esc(txt || '(chưa có đáp án cho câu này)').replace(/\n/g, '<br>')}`;
       if (q.type === 'open' && (state[mi] || {})[qi] !== 'ok') {
-        ans.appendChild(selfMarkButton('Tôi đã trả lời đúng — tính điểm'));
+        ans.appendChild(selfMarkButton('Tôi đã trả lời đúng, tính điểm'));
       }
       if ((state[mi] || {})[qi] !== 'ok') {
         state[mi] = state[mi] || {};
@@ -400,8 +419,9 @@ async function openMissions() {
     card.dataset.kind = m.kind || 'deep';
     card.dataset.domain = m.domain || '';
     card.dataset.file = m.file || '';
+    card.dataset.mi = String(mi);
     const head = el('header');
-    head.innerHTML = `<span class="chev">▾</span><div class="num">${mi + 1}</div><h3>${esc(m.title)}</h3>
+    head.innerHTML = `<span class="chev"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div class="num">${mi + 1}</div><h3>${esc(m.title)}</h3>
       <span class="mtactic">${esc(m.tactic)}</span>
       <span class="mprog">0/${m.questions.length}</span>`;
     const mbody = el('div', 'mbody');
@@ -427,6 +447,106 @@ async function openMissions() {
     paintProgress(mi);
   });
 
+  /* ---------------- thi thử: 6 bài ngẫu nhiên, 15 phút, không hint/không đáp án ---------------- */
+  const EXAM_KEY = 'evtxlab.exam.v1';
+  let EXAM = null;    // {set:Set<mi>, endAt, started, mins}
+
+  function examPool() {
+    const pool = [];
+    MS.forEach((m, mi) => { if (m.kind !== 'drill') pool.push(mi); });
+    return pool;
+  }
+
+  function loadBest() {
+    try { return JSON.parse(localStorage.getItem(EXAM_KEY)) || null; } catch (e) { return null; }
+  }
+
+  function paintExamBar() {
+    if (!EXAM) { examBar.style.display = 'none'; return; }
+    const left = Math.max(0, Math.round((EXAM.endAt - Date.now()) / 1000));
+    const mm = String(Math.floor(left / 60)).padStart(2, '0');
+    const ss = String(left % 60).padStart(2, '0');
+    const total = Array.from(EXAM.set).reduce((a, mi) => a + MS[mi].questions.length, 0);
+    const ok = Array.from(EXAM.set).reduce((a, mi) => a + MS[mi].questions.filter((q, qi) => (state[mi] || {})[qi] === 'ok').length, 0);
+    examBar.style.display = '';
+    examBar.innerHTML = `<span class="ex-clock${left <= 120 ? ' low' : ''}">⏱ ${mm}:${ss}</span>
+      <span class="ex-info"><b>${EXAM.set.size} bài · ${ok}/${total} câu đúng</b>. Chế độ thi: không hint, không xem đáp án</span>
+      <button class="btn" id="ex-submit" style="min-width:0">Nộp bài</button>`;
+    examBar.querySelector('#ex-submit').onclick = () => finishExam(false);
+    if (left <= 0) finishExam(true);
+  }
+
+  function startExam() {
+    const pool = examPool();
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const mins = 15;
+    EXAM = { set: new Set(pool.slice(0, 6)), endAt: Date.now() + mins * 60000, started: Date.now(), mins };
+    document.body.classList.add('exam-mode');
+    bar.querySelector('#m-q').value = '';
+    bar.querySelector('#m-kind').value = '';
+    bar.querySelector('#m-tactic').value = '';
+    bar.querySelector('#m-todo').checked = false;
+    domFilter = '';
+    $$('.m-chip', body).forEach((c, i) => c.classList.toggle('active', i === 0));
+    cards.forEach((rec) => rec.card.classList.remove('open'));
+    const first = Math.min.apply(null, Array.from(EXAM.set));
+    cards[first].card.classList.add('open');
+    if (!cards[first].built) { buildBody(first, cards[first]); }
+    applyFilter();
+    paintExamBar();
+    examTimer = setInterval(paintExamBar, 1000);
+    opac();
+  }
+
+  let examTimer = 0;
+  function finishExam(byTimer) {
+    if (!EXAM) return;
+    clearInterval(examTimer);
+    examTimer = 0;
+    const used = Math.round((Date.now() - EXAM.started) / 1000);
+    let ok = 0, total = 0;
+    Array.from(EXAM.set).forEach((mi) => {
+      MS[mi].questions.forEach((q, qi) => {
+        total++;
+        if ((state[mi] || {})[qi] === 'ok') ok++;
+      });
+    });
+    const best = loadBest();
+    const score = total ? Math.round((ok / total) * 100) : 0;
+    const better = !best || score > best.score || (score === best.score && used < best.used);
+    if (better) { try { localStorage.setItem(EXAM_KEY, JSON.stringify({ score, used, at: Date.now() })); } catch (e) { } }
+    const dlg = el('div', 'exam-result');
+    dlg.innerHTML = `<h3>${byTimer ? 'Hết giờ' : 'Nộp bài'}</h3>
+      <div class="ex-big">${ok}/${total} câu đúng · ${score}%</div>
+      <div class="ex-sub">Thời gian: ${String(Math.floor(used / 60)).padStart(2, '0')}:${String(used % 60).padStart(2, '0')}
+        ${best ? ` · kỷ lục trước: ${best.score}% trong ${Math.floor(best.used / 60)}′` : ''}
+        ${better ? ' · <b>kỷ lục mới</b>' : ''}</div>
+      <div class="ex-tip">Điểm chỉ tính các câu đã Check đúng trong đề. Xem lại bài bằng cách thoát chế độ thi rồi mở đáp án.</div>`;
+    const row = el('div', 'ex-row');
+    const bAgain = el('button', 'btn primary', 'Đề khác');
+    bAgain.onclick = () => { dlg.remove(); startExam(); };
+    const bOut = el('button', 'btn', 'Thoát chế độ thi');
+    bOut.onclick = () => { dlg.remove(); stopExam(); };
+    row.append(bAgain, bOut);
+    dlg.appendChild(row);
+    const host = body.closest('.win') || body;
+    host.appendChild(dlg);
+  }
+
+  function stopExam() {
+    EXAM = null;
+    clearInterval(examTimer);
+    examTimer = 0;
+    document.body.classList.remove('exam-mode');
+    examBar.style.display = 'none';
+    applyFilter();
+    paintScore();
+  }
+  function opac() { applyFilter(); }
+
   /* ---------------- filtering ---------------- */
   function applyFilter() {
     const q = (bar.querySelector('#m-q').value || '').trim().toLowerCase();
@@ -442,6 +562,7 @@ async function openMissions() {
       if (t && c.dataset.tactic !== t) ok = false;
       if (todo && c.dataset.done === '1') ok = false;
       if (domFilter && c.dataset.domain !== domFilter) ok = false;
+      if (EXAM && !EXAM.set.has(Number(c.dataset.mi))) ok = false;
       c.style.display = ok ? '' : 'none';
       if (ok) shown++;
     });
@@ -474,8 +595,24 @@ async function openMissions() {
     btn.textContent = old;
   };
   bar.querySelector('#m-collapse').onclick = () => cards.forEach((rec) => rec.card.classList.remove('open'));
+  bar.querySelector('#m-exam').onclick = () => { if (EXAM) { stopExam(); return; } startExam(); };
 
   paintScore();
   applyFilter();
+  if (wantFile) {
+    const idx = MS.findIndex((m) => m.file === wantFile);
+    if (idx >= 0) {
+      cards.forEach((rec) => rec.card.classList.remove('open'));
+      cards[idx].card.classList.add('open');
+      if (!cards[idx].built) buildBody(idx, cards[idx]);
+      cards[idx].card.scrollIntoView({ block: 'center' });
+    }
+  }
+  const best = loadBest();
+  if (best) {
+    const b = el('span', 'm-best');
+    b.textContent = `Kỷ lục thi thử: ${best.score}% · ${Math.floor(best.used / 60)}′${String(best.used % 60).padStart(2, '0')}`;
+    scoreBox.appendChild(b);
+  }
   return win;
 }

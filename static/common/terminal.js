@@ -281,7 +281,7 @@ function createTerminal(opts) {
   /* ---------- boot ---------- */
   if (isPS) {
     const lines = [
-      'Windows PowerShell — EVTX Lab',
+      'Windows PowerShell, EVTX Lab',
       'Copyright (C) EVTX Lab. Get-Help Get-WinEvent · Get-Command · alias: gw gci ? % ft fl group sort measure sls',
       'Ví dụ:',
       '  gw -FilterHashtable @{Path=\'evtx/Credential Access/*lsass*\'; Id=10} | fl',
@@ -291,7 +291,7 @@ function createTerminal(opts) {
     lines.forEach((l) => writeText(l, 'p-dim'));
   } else {
     const lines = [
-      'kali@lab — EVTX Lab shell (dataset read-only ở ./evtx, scratch ở ./work)',
+      'kali@lab, EVTX Lab shell. Dataset chỉ đọc ở ./evtx, thư mục nháp ở ./work',
       'Bộ lõi: evtx_dump (JSONL) · chainsaw (hunt/search/dump) · hayabusa (search/csv-timeline)',
       'Xử lý pipe: grep · rg · jq · sort · uniq -c · awk · cut · wc -l · base64 -d · iconv · xxd',
       'Ví dụ:',

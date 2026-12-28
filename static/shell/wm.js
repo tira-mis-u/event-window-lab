@@ -19,15 +19,29 @@ const WM = (() => {
   /* Windows-like placement: cascade from the top-left, never under the taskbar/status bar.
      (Before this, terminals were pinned to the bottom of the screen.) */
   let _cascade = 0;
-  const TASKBAR_H = 44;
+  /* chiều cao taskbar lấy từ CSS để CSS và JS không lệch nhau (trước đây JS ghi 44, CSS 48) */
+  const tbH = () => {
+    const t = document.getElementById('taskbar');
+    return (t && t.offsetHeight) ||
+      parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--taskbar-h')) || 48;
+  };
   const vw = () => window.innerWidth;
-  const vh = () => window.innerHeight - TASKBAR_H;
+  const vh = () => window.innerHeight - tbH();
+
+  /* cỡ nhỏ nhất của một cửa sổ, đọc đúng hai biến CSS --win-min-w/--win-min-h */
+  function minSize(winEl) {
+    const cs = getComputedStyle(winEl);
+    const num = (v, d) => { const n = parseFloat(v); return isFinite(n) && n > 0 ? n : d; };
+    const mw = num(cs.getPropertyValue('--win-min-w'), 420);
+    const mh = num(cs.getPropertyValue('--win-min-h'), 260);
+    return { w: Math.min(mw, vw() - 10), h: Math.min(mh, vh() - 12) };
+  }
 
   /* Windows-like placement: cascade from the top-left corner, never under the taskbar.
      (Before: terminals were pinned to the bottom of the screen.) */
   function nextPos(w, h) {
     const vw = window.innerWidth;
-    const vh = window.innerHeight - TASKBAR_H;
+    const vh = window.innerHeight - tbH();
     const maxX = Math.max(8, vw - w - 10);
     const maxY = Math.max(8, vh - h - 10);
     const sx = Math.min(150, Math.max(44, Math.round(w * 0.17)));
@@ -44,7 +58,7 @@ const WM = (() => {
     if (o.id && wins.has(o.id)) { focus(o.id); return wins.get(o.id); }
     const el = document.createElement('div');
     el.className = 'win';
-    const dw = window.innerWidth, dh = window.innerHeight - 48;
+    const dw = window.innerWidth, dh = window.innerHeight - tbH();
     const w = Math.max(320, Math.min(o.w || 900, dw - 16));
     const h = Math.max(200, Math.min(o.h || 560, dh - 12));
     const maxX = Math.max(20, dw - w), maxY = Math.max(20, dh - h);
@@ -56,7 +70,7 @@ const WM = (() => {
     el.innerHTML = `
       <div class="titlebar">
         <div class="ticon">${iconSvg(o.icon || 'i-doc')}</div>
-        <div class="ttext">${o.title || 'Window'}</div>
+        <div class="ttext">${esc(o.title || 'Window')}</div>
         <div class="wbtns">
           <div class="wbtn min"><svg viewBox="0 0 10 10"><path d="M2 5h6" stroke="currentColor" stroke-width="1.2"/></svg></div>
           <div class="wbtn maxb"><svg viewBox="0 0 10 10"><rect x="2.2" y="2.2" width="5.6" height="5.6" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></div>
@@ -64,8 +78,20 @@ const WM = (() => {
         </div>
       </div>
       <div class="wbody"></div>
-      <div class="rz"></div>`;
+      <div class="rz rz-n"></div>
+      <div class="rz rz-s"></div>
+      <div class="rz rz-e"></div>
+      <div class="rz rz-w"></div>
+      <div class="rz rz-ne"></div>
+      <div class="rz rz-nw"></div>
+      <div class="rz rz-se"></div>
+      <div class="rz rz-sw"></div>`;
     layer().appendChild(el);
+    /* CSS đặt cỡ nhỏ nhất riêng, nên đo lại kích thước thật rồi kéo cửa sổ vào trong màn hình.
+       Màn hình hẹp mà mở cửa sổ theo toạ độ cố định thì nó sẽ lòi ra ngoài. */
+    const rw = el.offsetWidth, rh = el.offsetHeight;
+    if (el.offsetLeft + rw > vw() - 2) el.style.left = Math.max(0, vw() - rw - 4) + 'px';
+    if (el.offsetTop + rh > vh() - 2) el.style.top = Math.max(0, vh() - rh - 4) + 'px';
     const body = el.querySelector('.wbody');
     if (o.body) body.appendChild(o.body);
     const rec = { id: o.id || ('w' + Math.random().toString(36).slice(2)), el, body, title: o.title || '',
@@ -102,21 +128,57 @@ const WM = (() => {
       o.onMax && o.onMax(el.classList.contains('max'));
     });
 
-    // resize
-    const rz = el.querySelector('.rz');
-    rz.addEventListener('mousedown', (e) => {
-      const sx = e.clientX, sy = e.clientY, ow = el.offsetWidth, oh = el.offsetHeight;
-      const move = (ev) => {
-        const maxW = vw() - el.offsetLeft - 4;
-        const maxH = vh() - el.offsetTop - 4;
-        el.style.width = Math.max(320, Math.min(maxW, ow + ev.clientX - sx)) + 'px';
-        el.style.height = Math.max(200, Math.min(maxH, oh + ev.clientY - sy)) + 'px';
-        o.onResize && o.onResize();
-      };
-      const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
-      document.addEventListener('mousemove', move);
-      document.addEventListener('mouseup', up);
-      e.preventDefault();
+    // resize: 4 cạnh và 4 góc, kéo cạnh nào cũng đổi được width/height
+    el.querySelectorAll('.rz').forEach((h) => {
+      h.addEventListener('mousedown', (e) => {
+        if (el.classList.contains('max')) return;   /* cửa sổ đang phóng to thì không kéo cạnh */
+        e.preventDefault();
+        e.stopPropagation();
+        focus(rec.id);
+        const dir = (h.className.match(/rz-([nsew]{1,2})/) || [, 'se'])[1];
+        const MIN = minSize(el);
+        const start = { x: e.clientX, y: e.clientY, left: el.offsetLeft, top: el.offsetTop,
+                        w: el.offsetWidth, h: el.offsetHeight };
+        let raf = 0;
+        document.body.classList.add('resizing');
+        el.classList.add('resizing');
+        const paint = () => {
+          raf = 0;
+          o.onResize && o.onResize();
+        };
+        const move = (ev) => {
+          const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+          const right = start.left + start.w, bottom = start.top + start.h;
+          let left = start.left, top = start.top, w = start.w, hh = start.h;
+          if (dir.includes('e')) w = Math.max(MIN.w, Math.min(vw() - start.left - 2, start.w + dx));
+          if (dir.includes('s')) hh = Math.max(MIN.h, Math.min(vh() - start.top - 2, start.h + dy));
+          if (dir.includes('w')) {
+            w = Math.max(MIN.w, Math.min(right - 2, start.w - dx));
+            left = Math.max(0, right - w);
+            w = right - left;
+          }
+          if (dir.includes('n')) {
+            hh = Math.max(MIN.h, Math.min(bottom - 2, start.h - dy));
+            top = Math.max(0, bottom - hh);
+            hh = bottom - top;
+          }
+          el.style.left = Math.round(left) + 'px';
+          el.style.top = Math.round(top) + 'px';
+          el.style.width = Math.round(w) + 'px';
+          el.style.height = Math.round(hh) + 'px';
+          if (!raf) raf = requestAnimationFrame(paint);
+        };
+        const up = () => {
+          document.removeEventListener('mousemove', move);
+          document.removeEventListener('mouseup', up);
+          document.body.classList.remove('resizing');
+          el.classList.remove('resizing');
+          if (raf) { cancelAnimationFrame(raf); raf = 0; }
+          o.onResize && o.onResize();
+        };
+        document.addEventListener('mousemove', move);
+        document.addEventListener('mouseup', up);
+      });
     });
 
     renderTaskbar();
@@ -187,12 +249,13 @@ const WM = (() => {
 
   /* Keep every window inside the viewport after a browser resize/zoom. */
   function fitAll() {
-    const W = window.innerWidth, H = window.innerHeight - TASKBAR_H;
+    const W = window.innerWidth, H = vh();
     wins.forEach((r) => {
       if (r.minimized) return;
       if (r.el.classList.contains('max')) { r.o.onResize && r.o.onResize(); return; }
-      const w = Math.min(r.el.offsetWidth, Math.max(320, W - 8));
-      const h = Math.min(r.el.offsetHeight, Math.max(200, H - 8));
+      const MIN = minSize(r.el);
+      const w = Math.min(r.el.offsetWidth, Math.max(MIN.w, W - 8));
+      const h = Math.min(r.el.offsetHeight, Math.max(MIN.h, H - 8));
       const x = Math.max(0, Math.min(r.el.offsetLeft, Math.max(0, W - w)));
       const y = Math.max(0, Math.min(r.el.offsetTop, Math.max(0, H - h)));
       r.el.style.width = w + 'px';
@@ -233,7 +296,7 @@ const WM = (() => {
   paintClock();
   setInterval(paintClock, 10000);
 
-  return { create, close, focus, minimize, exists, get, toast, iconSvg, nextPos, fitAll,
+  return { create, close, focus, minimize, exists, get, toast, iconSvg, nextPos, fitAll, minSize,
            get focused() { return focusedId; } };
 })();
 
@@ -245,6 +308,27 @@ function el(tag, cls, html) {
   if (cls) d.className = cls;
   if (html != null) d.innerHTML = html;
   return d;
+}
+/* Chép vào clipboard. Trước đây hàm này nằm trong closure của Event Viewer nên nút Chép
+   ở Lệnh EVTX và nút chép flag của CTF gọi vào thì không có hàm. Đưa ra shell dùng chung. */
+async function copyText(text, what) {
+  const label = what || 'nội dung';
+  try {
+    await navigator.clipboard.writeText(text);
+    WM.toast('Đã chép ' + label + '.');
+    return true;
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    ta.remove();
+    WM.toast(ok ? 'Đã chép ' + label + '.' : 'Không chép được, trình duyệt chặn clipboard. Bôi đen rồi bấm Ctrl+C.');
+    return ok;
+  }
 }
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

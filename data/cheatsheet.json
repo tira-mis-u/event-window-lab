@@ -1,212 +1,208 @@
 {
-  "groups": [
-    {
-      "id": "dump",
-      "title": "1 · Mở / Đổ dữ liệu ra",
-      "idea": "Đưa log (hoặc file bất kỳ) thành text/JSON để các bước sau pipe được. Mỗi loại dữ liệu chỉ cần nhớ 1–2 lệnh đầu vào.",
-      "bash": [
-        [
-          "evtx_dump \"evtx/*Sysmon_UACME_22*\" -n 3",
-          "JSONL, mỗi event 1 dòng — đầu vào chuẩn cho mọi pipe"
-        ],
-        [
-          "evtx_dump --native \"evtx/*Sysmon_UACME_22*\" -n 1 | jq .Event.System.EventID",
-          "shape gốc pyevtx (kiểu evtx_dump -o jsonl)"
-        ],
-        [
-          "chainsaw dump \"evtx/*DE_1102*\" | wc -l",
-          "dump qua chainsaw, cùng schema, pipe tiếp được"
-        ],
-        [
-          "chainsaw hunt \"evtx/*lsass_mimikatz*\"",
-          "bộ rule dựng sẵn: LSASS, 1102, 7045, WMI, encoded PS"
-        ],
-        [
-          "hayabusa csv-timeline -f \"evtx/*DE_1102*\"",
-          "timeline CSV (có thể -o work/timeline.csv)"
-        ],
-        [
-          "ls evtx/Persistence | head",
-          "liệt kê file của một nhóm kỹ thuật"
-        ],
-        [
-          "file \"evtx/Defense Evasion/DE_1102_security_log_cleared.evtx\"",
-          "nhận dạng loại file"
-        ],
-        [
-          "strings -n 6 -e l \"evtx/Defense Evasion/DE_1102_security_log_cleared.evtx\" | head -3",
-          "nhặt chuỗi UTF-16LE (log Windows hay lưu kiểu này)"
-        ]
-      ],
-      "ps": [
-        [
-          "gw -FilterHashtable @{Path='*DE_1102*'} | measure",
-          "mở file bằng FilterHashtable (dễ nhớ hơn XPath)"
-        ],
-        [
-          "gw -FilterHashtable @{Path='*DE_1102*'; Id=1102} | fl",
-          "mở + lọc EventID ngay từ đầu"
-        ],
-        [
-          "gci \"*lsass*\" | ft Name,Count",
-          "tìm file trong dataset"
-        ],
-        [
-          "gci Execution | select -First 3 | ft Name",
-          "liệt kê file theo nhóm"
-        ],
-        [
-          "gw -FilterHashtable @{LogName='Security'} -MaxEvents 5 | ft TimeCreated,Id",
-          "đọc theo channel"
-        ]
-      ]
-    },
-    {
-      "id": "filter",
-      "title": "2 · Lọc theo điều kiện",
-      "idea": "Cùng một tư duy \"giữ lại cái khớp\": grep/rg cho text, jq cho JSON, Where-Object cho object. Đổi công cụ theo dữ liệu, không đổi cách nghĩ.",
-      "bash": [
-        [
-          "evtx_dump \"evtx/*Sysmon_UACME_22*\" | rg -i -c consent",
-          "đếm dòng khớp (ripgrep)"
-        ],
-        [
-          "evtx_dump \"evtx/*Sysmon_UACME_22*\" | grep -i consent | head -1",
-          "grep cổ điển, có thể -v để loại trừ"
-        ],
-        [
-          "evtx_dump \"evtx/*Sysmon_UACME_22*\" | grep -v '\"EventID\": 1' | jq -r .EventID | sort -u",
-          "loại EventID 1 rồi xem còn gì"
-        ],
-        [
-          "evtx_dump \"evtx/*UACME_22*\" | jq -r 'select(.EventID==10) | .EventData.GrantedAccess'",
-          "lọc JSON theo field"
-        ],
-        [
-          "evtx_dump \"evtx/*UACME_22*\" | jq -c 'select(.EventData.GrantedAccess==\"0x1fffff\")' | head -1",
-          "nhiều điều kiện trên JSON"
-        ],
-        [
-          "chainsaw search -i consent \"evtx/*UACME_22*\" | jq -r .EventData.Image | sort -u",
-          "search của chainsaw rồi lọc tiếp"
-        ]
-      ],
-      "ps": [
-        [
-          "gw -FilterHashtable @{Path='*UACME_22*'} | ? Id -eq 10 | ft Id,TargetImage,GrantedAccess",
-          "Where-Object dạng đơn giản (alias ?)"
-        ],
-        [
-          "gw -FilterHashtable @{Path='*UACME_22*'} | ? { $_.Image -like '*consent*' } | ft TimeCreated,Image",
-          "script block + wildcard"
-        ],
-        [
-          "gw -FilterHashtable @{Path='*UACME_22*'} | ? Id -in 1,10,11 | ft TimeCreated,Id",
-          "nhiều EventID một lúc"
-        ],
-        [
-          "gw -FilterHashtable @{Path='*UACME_22*'} | sls -Pattern consent | measure",
-          "Select-String (sls) ~ grep"
-        ],
-        [
-          "gw -FilterXPath \"*[System[(EventID=10)]]\" -Path '*UACME_22*' | fl Id,TargetImage",
-          "XPath vẫn dùng được nếu bạn quen"
-        ]
-      ]
-    },
-    {
-      "id": "count",
-      "title": "3 · Gom nhóm / Đếm tần suất",
-      "idea": "Đếm trước, kết luận sau: cái gì nhiều = nhiễu vận hành, cái gì hiếm = dấu vết. Mẫu chung: group → sort → top.",
-      "bash": [
-        [
-          "evtx_dump \"evtx/*UACME_22*\" | jq -r .EventID | sort -n | uniq -c | sort -rn",
-          "mẫu đếm chuẩn cho mọi log"
-        ],
-        [
-          "evtx_dump \"evtx/*UACME_22*\" | wc -l",
-          "tổng số event"
-        ],
-        [
-          "evtx_dump \"evtx/*UACME_22*\" | jq -r .EventData.Image | sort | uniq -c | sort -rn | head -5",
-          "top process"
-        ],
-        [
-          "evtx_dump \"evtx/*UACME_22*\" | awk -F'\"EventID\": ' '{print $2}' | cut -d, -f1 | sort | uniq -c",
-          "awk + cut khi không dùng jq"
-        ],
-        [
-          "evtx_dump \"evtx/*LM_5145*\" | jq -r .EventData.SubjectUserName | sort | uniq -c | sort -rn | head -3",
-          "ai là người copy file"
-        ],
-        [
-          "chainsaw hunt \"evtx/Credential Access/*.evtx\" --json | jq -r .detection | sort | uniq -c | sort -rn",
-          "thống kê detection trên cả folder"
-        ]
-      ],
-      "ps": [
-        [
-          "gw -FilterHashtable @{Path='*UACME_22*'} | group Id | sort Count -desc | ft Count,Name",
-          "Group-Object + Sort-Object"
-        ],
-        [
-          "gw -FilterHashtable @{Path='*UACME_22*'} | measure",
-          "tổng số event"
-        ],
-        [
-          "gw -FilterHashtable @{Path='*UACME_22*'} | group Image | sort Count -desc | select -First 3 | ft Count,Name",
-          "top process"
-        ],
-        [
-          "gw -FilterHashtable @{Path='*UACME_22*'} | select -ExpandProperty Id -Unique",
-          "danh sách EventID duy nhất"
-        ]
-      ]
-    },
-    {
-      "id": "decode",
-      "title": "4 · Giải mã / Soi byte",
-      "idea": "Khi dữ liệu bị encode hoặc file hỏng: base64/iconv để đọc được, xxd/hd để nhìn byte, strings để nhặt chuỗi.",
-      "bash": [
-        [
-          "printf '%s' 'VQBBAEMATQBFAC4AZQB4AGUA' | base64 -d | iconv -f utf-16le -t utf8",
-          "base64 rồi giải UTF-16LE (kiểu -enc của PowerShell)"
-        ],
-        [
-          "xxd -l 64 \"evtx/Privilege Escalation/Sysmon_UACME_22.evtx\"",
-          "soi header file (magic ElfFile)"
-        ],
-        [
-          "hd -n 32 \"evtx/Privilege Escalation/Sysmon_UACME_22.evtx\"",
-          "hexdump kiểu hexdump -C"
-        ],
-        [
-          "strings -n 6 \"evtx/Privilege Escalation/Sysmon_UACME_22.evtx\" | head -3",
-          "nhặt chuỗi trong file binary"
-        ],
-        [
-          "evtx_dump \"evtx/*UACME_22*\" | jq -r .EventData.CommandLine | xxd -l 48",
-          "pipe vào xxd để xem byte của 1 field"
-        ],
-        [
-          "evtx_dump \"evtx/*UACME_22*\" | jq -r .EventData.Hashes | tr ',' '\\n'",
-          "tách hash ra từng dòng"
-        ]
-      ],
-      "ps": [
-        [
-          "gw -FilterHashtable @{Path='*UACME_22*'} | ? { $_.CommandLine -match 'consent' } | fl TimeCreated,CommandLine",
-          "tìm lệnh theo regex"
-        ],
-        [
-          "gw -FilterHashtable @{Path='*PowerShell*4104*'} -MaxEvents 0 | fl TimeCreated,ScriptBlockText",
-          "đọc ScriptBlock của PowerShell"
-        ],
-        [
-          "gci \"*UACME*\" | select -First 2 | fl Name,Count,Sha256",
-          "xem metadata file (hash để đối chiếu)"
-        ]
-      ]
-    }
-  ]
+ "groups": [
+  {
+   "id": "dump",
+   "title": "1 · Đưa dữ liệu vào đường ống",
+   "idea": "Trước hết phải có một dòng dữ liệu để pipe. Mấy lệnh đầu chỉ để nhìn nhanh xem file có gì, rồi mới đi tiếp.",
+   "bash": [
+    [
+     "evtx_dump \"evtx/*Sysmon_UACME_22*\" -n 3",
+     "JSONL, mỗi event 1 dòng. đầu vào chuẩn cho mọi pipe"
+    ],
+    [
+     "ls evtx/Persistence | head",
+     "liệt kê file của một nhóm kỹ thuật"
+    ],
+    [
+     "file \"evtx/Defense Evasion/DE_1102_security_log_cleared.evtx\"",
+     "nhận dạng loại file"
+    ],
+    [
+     "strings -n 6 -e l \"evtx/Defense Evasion/DE_1102_security_log_cleared.evtx\" | head -3",
+     "nhặt chuỗi UTF-16LE (log Windows hay lưu kiểu này)"
+    ],
+    [
+     "evtx_dump \"evtx/*1102*\" -n 3 | jq -c .",
+     "mỗi event gói gọn trên một dòng, dễ pipe và dễ đọc"
+    ]
+   ],
+   "ps": [
+    [
+     "gw -FilterHashtable @{Path='*DE_1102*'} | measure",
+     "mở file bằng FilterHashtable (dễ nhớ hơn XPath)"
+    ],
+    [
+     "gw -FilterHashtable @{Path='*DE_1102*'; Id=1102} | fl",
+     "mở + lọc EventID ngay từ đầu"
+    ],
+    [
+     "gci \"*lsass*\" | ft Name,Count",
+     "tìm file trong dataset"
+    ],
+    [
+     "gci Execution | select -First 3 | ft Name",
+     "liệt kê file theo nhóm"
+    ],
+    [
+     "gw -FilterHashtable @{LogName='Security'} -MaxEvents 5 | ft TimeCreated,Id",
+     "đọc theo channel"
+    ]
+   ]
+  },
+  {
+   "id": "filter",
+   "title": "2 · Lọc theo điều kiện",
+   "idea": "Lọc theo giá trị của một trường cụ thể. Lọc sai trường thì mọi bước sau đều vô nghĩa.",
+   "bash": [
+    [
+     "evtx_dump \"evtx/*Sysmon_UACME_22*\" | rg -i -c consent",
+     "đếm dòng khớp (ripgrep)"
+    ],
+    [
+     "evtx_dump \"evtx/*Sysmon_UACME_22*\" | grep -c '\"EventID\": 10'",
+     "đếm số dòng khớp bằng grep -c, khỏi cần jq"
+    ],
+    [
+     "evtx_dump \"evtx/*Sysmon_UACME_22*\" | awk '/consent|GMER/' | head -2",
+     "awk theo mẫu chữ, in cả dòng JSON để tự đọc"
+    ],
+    [
+     "evtx_dump \"evtx/*Sysmon_UACME_22*\" | grep -i consent | head -1",
+     "grep cổ điển, có thể -v để loại trừ"
+    ],
+    [
+     "evtx_dump \"evtx/*Sysmon_UACME_22*\" | grep -v '\"EventID\": 1' | jq -r .EventID | sort -u",
+     "loại EventID 1 rồi xem còn gì"
+    ],
+    [
+     "evtx_dump \"evtx/*UACME_22*\" | jq -r 'select(.EventID==10) | .EventData.GrantedAccess'",
+     "lọc JSON theo field"
+    ],
+    [
+     "evtx_dump \"evtx/*UACME_22*\" | jq -c 'select(.EventData.GrantedAccess==\"0x1fffff\")' | head -1",
+     "nhiều điều kiện trên JSON"
+    ]
+   ],
+   "ps": [
+    [
+     "gw -FilterHashtable @{Path='*UACME_22*'} | ? Id -eq 10 | ft Id,TargetImage,GrantedAccess",
+     "Where-Object dạng đơn giản (alias ?)"
+    ],
+    [
+     "gw -FilterHashtable @{Path='*UACME_22*'} | ? { $_.Image -like '*consent*' } | ft TimeCreated,Image",
+     "script block + wildcard"
+    ],
+    [
+     "gw -FilterHashtable @{Path='*UACME_22*'} | ? Id -in 1,10,11 | ft TimeCreated,Id",
+     "nhiều EventID một lúc"
+    ],
+    [
+     "gw -FilterHashtable @{Path='*UACME_22*'} | sls -Pattern consent | measure",
+     "Select-String (sls) ~ grep"
+    ],
+    [
+     "gw -FilterXPath \"*[System[(EventID=10)]]\" -Path '*UACME_22*' | fl Id,TargetImage",
+     "XPath vẫn dùng được nếu bạn quen"
+    ]
+   ]
+  },
+  {
+   "id": "count",
+   "title": "3 · Gom nhóm và đếm",
+   "idea": "Đếm để thấy cái gì bất thường. Một tiến trình chạy 400 lần một phút khác hẳn một tiến trình chạy một lần.",
+   "bash": [
+    [
+     "evtx_dump \"evtx/*UACME_22*\" | jq -r .EventID | sort -n | uniq -c | sort -rn",
+     "mẫu đếm chuẩn cho mọi log"
+    ],
+    [
+     "evtx_dump \"evtx/*UACME_22*\" | wc -l",
+     "tổng số event"
+    ],
+    [
+     "evtx_dump \"evtx/*UACME_22*\" | jq -r .EventData.Image | sort | uniq -c | sort -rn | head -5",
+     "top process"
+    ],
+    [
+     "evtx_dump \"evtx/*UACME_22*\" | awk -F'\"EventID\": ' '{print $2}' | cut -d, -f1 | sort | uniq -c",
+     "awk + cut khi không dùng jq"
+    ],
+    [
+     "evtx_dump \"evtx/*LM_5145*\" | jq -r .EventData.SubjectUserName | sort | uniq -c | sort -rn | head -3",
+     "ai là người copy file"
+    ],
+    [
+     "evtx_dump \"evtx/*UACME_22*\" | jq -r .EventData.Image | sort | uniq -c | sort -rn | head -5",
+     "ba bước cố định: sort, uniq -c, sort -rn"
+    ]
+   ],
+   "ps": [
+    [
+     "gw -FilterHashtable @{Path='*UACME_22*'} | group Id | sort Count -desc | ft Count,Name",
+     "Group-Object + Sort-Object"
+    ],
+    [
+     "gw -FilterHashtable @{Path='*UACME_22*'} | measure",
+     "tổng số event"
+    ],
+    [
+     "gw -FilterHashtable @{Path='*UACME_22*'} | group Image | sort Count -desc | select -First 3 | ft Count,Name",
+     "top process"
+    ],
+    [
+     "gw -FilterHashtable @{Path='*UACME_22*'} | select -ExpandProperty Id -Unique",
+     "danh sách EventID duy nhất"
+    ]
+   ]
+  },
+  {
+   "id": "decode",
+   "title": "4 · Giải mã và soi byte",
+   "idea": "Dữ liệu trong log hay bị mã hoá hoặc lưu dạng byte. Giải ra trước rồi mới đọc.",
+   "bash": [
+    [
+     "printf '%s' 'VQBBAEMATQBFAC4AZQB4AGUA' | base64 -d | iconv -f utf-16le -t utf8",
+     "base64 rồi giải UTF-16LE (kiểu -enc của PowerShell)"
+    ],
+    [
+     "xxd -l 64 \"evtx/Privilege Escalation/Sysmon_UACME_22.evtx\"",
+     "soi header file (magic ElfFile)"
+    ],
+    [
+     "hd -n 32 \"evtx/Privilege Escalation/Sysmon_UACME_22.evtx\"",
+     "hexdump kiểu hexdump -C"
+    ],
+    [
+     "strings -n 6 \"evtx/Privilege Escalation/Sysmon_UACME_22.evtx\" | head -3",
+     "nhặt chuỗi trong file binary"
+    ],
+    [
+     "evtx_dump \"evtx/*UACME_22*\" | jq -r .EventData.CommandLine | xxd -l 48",
+     "pipe vào xxd để xem byte của 1 field"
+    ],
+    [
+     "evtx_dump \"evtx/*UACME_22*\" | jq -r .EventData.Hashes | tr ',' '\\n'",
+     "tách hash ra từng dòng"
+    ],
+    [
+     "printf '%s' 'QUJD' | base64 -d",
+     "giải base64 trước, rồi mới đoán bảng mã"
+    ]
+   ],
+   "ps": [
+    [
+     "gw -FilterHashtable @{Path='*UACME_22*'} | ? { $_.CommandLine -match 'consent' } | fl TimeCreated,CommandLine",
+     "tìm lệnh theo regex"
+    ],
+    [
+     "gw -FilterHashtable @{Path='*PowerShell*4104*'} -MaxEvents 0 | fl TimeCreated,ScriptBlockText",
+     "đọc ScriptBlock của PowerShell"
+    ],
+    [
+     "gci \"*UACME*\" | select -First 2 | fl Name,Count,Sha256",
+     "xem metadata file (hash để đối chiếu)"
+    ]
+   ]
+  }
+ ]
 }

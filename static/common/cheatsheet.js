@@ -30,8 +30,8 @@ async function openCheatsheet() {
     head.appendChild(dtabs);
   }
   const sub = el('div', 'cheat-sub',
-    'Bốn nhóm thao tác dùng đi dùng lại trên mọi loại log <b>' + esc(dom.short || dom.id) + '</b>. ' +
-    'Mỗi lệnh là một dòng thật — bấm “Chạy” để mở terminal và thực thi.');
+    'Lệnh ở đây dùng được cho mọi loại dữ liệu, đi theo bốn bước: lấy dòng dữ liệu, lọc, gom nhóm đếm, ' +
+    'giải mã. Lệnh riêng cho file .evtx nằm ở cửa sổ Lệnh EVTX. Bấm “Chạy” là chạy thật trong terminal.');
   head.append(title, sub);
   const tabs = el('div', 'cheat-tabs');
   head.appendChild(tabs);
@@ -58,7 +58,10 @@ async function openCheatsheet() {
     const btn = el('button', 'cheat-run ' + kind, kind === 'ps' ? 'Chạy PowerShell' : 'Chạy bash');
     btn.title = 'Mở terminal và chạy lệnh này ngay';
     btn.onclick = () => runIn(kind, cmd);
-    top.append(code, btn);
+    const cp = el('button', 'cheat-copy', 'Chép');
+    cp.title = 'Chép lệnh vào clipboard';
+    cp.onclick = () => copyText(cmd, 'lệnh');
+    top.append(code, cp, btn);
     const n = el('div', 'cheat-note', esc(note));
     card.append(top, n);
     return card;
@@ -68,8 +71,8 @@ async function openCheatsheet() {
     const sec = el('div', 'cheat-shell');
     const h = el('div', 'cheat-shellh');
     h.innerHTML = kind === 'bash'
-      ? '<span class="shell-tag bash">bash</span>Linux shell — nối bằng pipe <code>|</code>'
-      : '<span class="shell-tag ps">PS</span>PowerShell — object pipeline';
+      ? '<span class="shell-tag bash">bash</span>Linux shell, nối các bước bằng pipe <code>|</code>'
+      : '<span class="shell-tag ps">PS</span>PowerShell, pipeline trên object';
     sec.appendChild(h);
     rows.forEach(([cmd, note]) => sec.appendChild(cmdCard(kind, cmd, note)));
     return sec;
@@ -93,8 +96,7 @@ async function openCheatsheet() {
     const idea = el('p', 'cheat-idea', esc(sec.idea));
     wrap.append(h, idea, shellSection('bash', sec.bash), shellSection('ps', sec.ps));
     const foot = el('div', 'cheat-foot',
-      'Cùng một lệnh có thể viết bằng nhiều cách: rg ≈ grep, ? ≈ Where-Object, ft ≈ Format-Table. ' +
-      'Điều quan trọng là thứ tự: đổ dữ liệu → lọc → đếm/gom → giải mã.');
+      'Cùng một việc có nhiều cách viết: rg thay cho grep, ? thay cho Where-Object, ft thay cho Format-Table.');
     wrap.appendChild(foot);
     pane.appendChild(wrap);
     pane.scrollTop = 0;

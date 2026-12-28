@@ -1,3 +1,9 @@
+"""Chụp một ảnh trạng thái của lab, chọn cảnh bằng tham số.
+
+Cách dùng: python3 tools/shot.py [đường_dẫn_png] [cảnh]
+Cảnh nhận các giá trị boot, file, macros, terms. Muốn chụp toàn bộ cửa sổ một
+lượt thì dùng tools/ui_shots.py.
+"""
 import asyncio, sys
 from playwright.async_api import async_playwright
 

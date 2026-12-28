@@ -5,7 +5,7 @@ function openExplorer() {
   const top = el('div', 'exp-top');
   top.innerHTML = `<input type="text" id="fsearch" placeholder="Lọc theo tên file / tactic / event id…">
                    <input type="text" id="dsearch" placeholder="Tìm trong nội dung event (text)…" style="max-width:250px">
-                   <button class="btn" id="dsearch-go" style="min-width:64px">Search</button>`;
+                   <button class="btn" id="dsearch-go" style="min-width:64px">Tìm</button>`;
   const eBody = el('div', 'exp-body');
   const list = el('div', 'exp-list');
   const side = el('div', 'exp-side');
@@ -32,7 +32,7 @@ function openExplorer() {
     Object.entries(groups).forEach(([folder, files]) => {
       const h = el('div', 'exp-folder');
       h.innerHTML = `<svg style="width:14px;height:14px"><use href="#i-folder"/></svg>
-        <span>${esc(folder)}</span><span style="margin-left:auto;color:#8a8a8a;font-weight:400">${files.length} file · ${files.reduce((a, b) => a + b.count, 0).toLocaleString()} events</span>`;
+        <span>${esc(folder)}</span><span style="margin-left:auto;color:#8a8a8a;font-weight:400">${files.length} file · ${files.reduce((a, b) => a + b.count, 0).toLocaleString()} event</span>`;
       list.appendChild(h);
       files.forEach((f) => {
         const d = el('div', 'exp-file');
@@ -53,32 +53,45 @@ function openExplorer() {
       side.innerHTML = `<h4>Dataset</h4>
         <div class="kv"><b>${EV.stats.files}</b> file .evtx</div>
         <div class="kv"><b>${EV.stats.events.toLocaleString()}</b> event đã parse</div>
-        <div class="kv" style="margin-top:8px;line-height:1.6">Double-click một file để mở trong Event Viewer.<br>
-        Nút “Add to case” để PowerShell đọc file đó bằng <code>-LogName</code>.</div>
+        <div class="kv" style="margin-top:8px;line-height:1.6">Bấm đúp một file để mở trong Event Viewer.<br>
+        Nút “Thêm vào vụ” để PowerShell đọc được file đó bằng <code>-LogName</code>.</div>
         <h4 style="margin-top:12px">Tactic</h4>
         ${Object.entries(EV.stats.folders).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="kv">${esc(k)} <span style="color:#777">(${v})</span></div>`).join('')}`;
       return;
     }
     const chans = Object.entries(f.channels).map(([c, n]) => `<div class="kv">${esc(c)} <span style="color:#777">(${n})</span></div>`).join('');
     const ids = Object.entries(f.eventIds).slice(0, 12).map(([e, n]) => `${e}×${n}`).join(', ');
-    side.innerHTML = `<h4>Selected log</h4>
+    side.innerHTML = `<h4>File đang chọn</h4>
       <div class="kv"><b>${esc(f.name)}</b></div>
       <div class="path">${esc(f.path)}</div>
-      <div class="kv" style="margin-top:6px"><b>Events:</b> ${f.count}</div>
-      <div class="kv"><b>Size:</b> ${fmtSize(f.size)}</div>
-      <div class="kv"><b>Computer:</b> ${esc((f.computers || []).join(', ') || 'n/a')}</div>
-      <div class="kv"><b>Time range:</b><br>${esc(fmtTime(f.first))}<br>→ ${esc(fmtTime(f.last))}</div>
+      <div class="kv" style="margin-top:6px"><b>Số event:</b> ${f.count}</div>
+      <div class="kv"><b>Dung lượng:</b> ${fmtSize(f.size)}</div>
+      <div class="kv"><b>Máy:</b> ${esc((f.computers || []).join(', ') || 'không rõ')}</div>
+      <div class="kv"><b>Khoảng thời gian:</b><br>${esc(fmtTime(f.first))}<br>đến ${esc(fmtTime(f.last))}</div>
       <div class="kv"><b>SHA256:</b><br><span style="font-size:10px;word-break:break-all;color:#555">${esc(f.sha256)}</span></div>
-      <h4 style="margin-top:10px">Channels</h4>${chans}
-      <h4 style="margin-top:10px">Top Event IDs</h4><div class="kv" style="font-size:11px">${esc(ids)}</div>
+      <h4 style="margin-top:10px">Channel</h4>${chans}
+      <h4 style="margin-top:10px">Event ID nhiều nhất</h4><div class="kv" style="font-size:11px">${esc(ids)}</div>
       <div style="display:flex;flex-direction:column;gap:5px;margin-top:10px">
-        <button class="btn" id="btn-open" style="width:100%">Open in Event Viewer</button>
-        <button class="btn" id="btn-case" style="width:100%">Add to case</button>
-        <button class="btn" id="btn-ps" style="width:100%">Run Get-WinEvent</button>
-        <button class="btn" id="btn-dl" style="width:100%">Download .evtx</button>
+        <button class="btn" id="btn-open" style="width:100%">Mở trong Event Viewer</button>
+        <button class="btn" id="btn-case" style="width:100%">Thêm vào vụ</button>
+        <button class="btn" id="btn-ps" style="width:100%">Chạy Get-WinEvent</button>
+        <button class="btn" id="btn-dl" style="width:100%">Tải file .evtx</button>
       </div>`;
     side.querySelector('#btn-open').onclick = () => { App.addCase(f.id); openEventViewer({ fileId: f.id }); };
-    side.querySelector('#btn-case').onclick = () => { App.addCase(f.id); WM.toast(`Đã thêm vào case: ${esc(f.name)} — PowerShell <code>-LogName</code> giờ đọc được file này.`); };
+    const bCase = side.querySelector('#btn-case');
+    const paintCaseBtn = () => {
+      const inCase = App.caseSet.has(f.id);
+      bCase.textContent = inCase ? 'Bỏ khỏi vụ' : 'Thêm vào vụ';
+      bCase.title = inCase ? 'Bỏ file này khỏi vụ đang mở' : 'Thêm file vào vụ để lệnh PowerShell chạy trên cả vụ';
+    };
+    paintCaseBtn();
+    bCase.onclick = () => {
+      const added = App.toggleCase(f.id);
+      paintCaseBtn();
+      WM.toast(added
+        ? `Đã thêm ${esc(f.name)} vào vụ đang mở, PowerShell đọc được file này qua <code>-LogName</code>.`
+        : `Đã bỏ ${esc(f.name)} khỏi vụ đang mở.`);
+    };
     side.querySelector('#btn-ps').onclick = () => {
       App.addCase(f.id);
       openTerminal('ps');
@@ -92,7 +105,7 @@ function openExplorer() {
 
   async function deepSearch(q) {
     mode = 'search';
-    list.innerHTML = '<div class="lv-empty">Searching…</div>';
+    list.innerHTML = '<div class="lv-empty">Đang tìm…</div>';
     const r = await fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=300');
     const d = await r.json();
     list.innerHTML = '';
@@ -112,7 +125,7 @@ function openExplorer() {
       list.appendChild(row);
     });
     if (!d.hits.length) list.innerHTML = '<div class="lv-empty">Không tìm thấy.</div>';
-    side.innerHTML = `<h4>Search</h4><div class="kv">Tìm “<b>${esc(q)}</b>” trong Message + EventData của cả 278 file.</div>
+    side.innerHTML = `<h4>Tìm trong nội dung</h4><div class="kv">Tìm “<b>${esc(q)}</b>” trong Message và EventData của cả 278 file.</div>
       <div class="kv" style="margin-top:8px">Click 1 kết quả để mở file đó trong Event Viewer với filter text.</div>`;
   }
 
@@ -132,6 +145,6 @@ function openExplorer() {
 
   const dStat = (Domains.get('evtx') || {}).stats;
   const nFiles = dStat && dStat.files ? dStat.files : 278;
-  WM.create({ id: 'exp', title: 'EVTX Dataset — ' + nFiles + ' saved logs', icon: 'i-db', domain: 'evtx',
+  WM.create({ id: 'exp', title: 'EVTX Dataset (' + nFiles + ' file đã lưu)', icon: 'i-logs', domain: 'evtx',
               w: 900, h: 560, x: 110, y: 60, body });
 }

@@ -1,37 +1,43 @@
-# Lab đa chủ đề: Event Log (EVTX) + Khai phá ổ đĩa (Disk) — thiết kế
+# Lab nhiều chủ đề: Event Log (EVTX) và khai phá ổ đĩa (Disk)
 
-Mục tiêu: thêm module **disk forensics** mà không làm lẫn với EVTX, không phải bảo trì 2 app.
+Mục tiêu là thêm module disk forensics mà không để lẫn với EVTX, và không phải bảo trì hai app riêng.
 
 ---
 
-> **Trạng thái (v37):** P1 đã xong — `server/domains/<id>/manifest.py`, `static/shell/`
-> (registry + wm + desktop + signin), `static/common/` (terminal, missions, cheatsheet),
-> `static/domains/evtx/`, `/api/domains`, route namespaced `/api/evtx/*`, tab chủ đề trong
-> Cheatsheet, thanh màu taskbar (chỉ bật khi >1 chủ đề).
-> **Đã bỏ** hướng "launcher Lab Home" và mọi khái niệm nhiều máy: lab chỉ có **một máy Windows**
-> (`WIN-LAB`, user `lab`), người học vào bằng màn hình đăng nhập rồi làm việc trên desktop thật
-> (icon desktop + Start menu kiểu Windows 11).
-> Còn lại: P3 (`domains/disk` thật) chờ dataset.
+> Trạng thái v39: P1 và P2 đã xong, gồm `server/domains/<id>/manifest.py`, `static/shell/` (registry, wm,
+> desktop, signin), `static/common/` (terminal, missions, cheatsheet), `static/domains/evtx/`, `/api/domains`,
+> route namespaced `/api/evtx/*`, tab chủ đề trong Cheatsheet và thanh màu taskbar chỉ bật khi có hơn một chủ đề.
+> Hướng launcher Lab Home và mọi khái niệm nhiều máy đã bỏ. Lab chỉ có một máy Windows tên `WIN-LAB` với user
+> `lab`; người học vào bằng màn hình đăng nhập rồi làm việc trên desktop thật, có icon desktop và Start menu
+> kiểu Windows 11.
+> v38 thêm cửa sổ ATT&CK Matrix (`/api/matrix` và `static/common/matrix.js`) và chế độ thi thử trong Missions.
+> Lộ trình học nằm ở `PLAN-ctf-evtx.md`.
+> v39 thêm CTF ghép flag (`/api/ctf*`, `static/common/ctf.js`) và Lệnh EVTX (`/api/cookbook`,
+> `static/common/cookbook.js`). Ba cửa sổ dễ lẫn nhau nay tách vai: Matrix là bản đồ kỹ thuật kèm event thật và
+> không có lệnh, Cheatsheet là lệnh dùng chung cho mọi loại dữ liệu, cookbook là lệnh đặc thù `.evtx` có nhãn
+> lệnh nào chạy được ngay trong lab.
+> Còn lại P3, phần `domains/disk` thật, đang chờ dataset.
 
 ## 0. Kết luận ngắn
 
-Ổn — **nhưng đừng nhân bản app**. Cái đang có đã là 3 lớp tách rời được:
+Thiết kế hiện tại ổn, chỉ cần tránh nhân bản app. Ba lớp đã tách rời được từ trước:
 
 ```
 wm.js (desktop, cửa sổ, taskbar)   ← không biết gì về EVTX
-  └── app con (evtx.js, terminal.js, missions.js, explorer.js, cheatsheet.js)
-        └── API (/api/query, /api/search, /api/missions…)  →  STORE (dữ liệu)
+  └── app con (domains/evtx/viewer.js, domains/evtx/dataset.js, common/terminal.js,
+      common/missions.js, common/cheatsheet.js, common/matrix.js, common/ctf.js, common/cookbook.js)
+        └── API (/api/query, /api/search, /api/missions…) truy vấn STORE (dữ liệu)
 ```
 
-Việc cần làm là **biến lớp "app con + API + dữ liệu" thành một *domain module* có manifest**, rồi:
-thêm domain = thêm 1 thư mục + 1 dòng đăng ký. Không copy-paste app EVTX thành app Disk.
+Việc cần làm là biến lớp app con, API và dữ liệu thành một domain module có manifest. Khi đó thêm domain chỉ
+là thêm một thư mục và một dòng đăng ký, không copy app EVTX thành app Disk.
 
-Điều **phải tránh** (đây là các kiểu lẫn lộn thường gặp):
+Mấy kiểu lẫn lộn hay gặp:
 
 | Anti-pattern | Hậu quả thực tế |
 |---|---|
-| Copy nguyên thư mục app → `lab-disk/` | Sửa 1 bug phải sửa 2 nơi, CSS/logic trôi khỏi nhau sau 2 tuần |
-| Chung `id` cửa sổ (`viewer`, `explorer`) | `WM.create` thấy id đã tồn tại → focus nhầm cửa sổ của domain khác |
+| Copy nguyên thư mục app thành `lab-disk/` | Sửa 1 bug phải sửa 2 nơi, CSS và logic trôi khỏi nhau sau 2 tuần |
+| Chung `id` cửa sổ (`viewer`, `explorer`) | `WM.create` thấy id đã tồn tại nên focus nhầm cửa sổ của domain khác |
 | Chung 1 `_sessions` cho PowerShell/bash | Case của EVTX lẫn file của Disk trong cùng phiên `Get-WinEvent` |
 | Một `missions.json` gộp | Mission disk trỏ vào file evtx, chấm điểm chéo, không lọc được theo chủ đề |
 | Một dataset root phẳng | Học viên mở "ổ đĩa" nhưng thấy `Sysmon_UACME_22.evtx` |
@@ -49,8 +55,8 @@ lab/
     desktop.js           # icon desktop, launcher
     theme.css            # biến màu, font
   common/                # component dùng lại giữa các domain
-    tableview.js         # bảng + header + sort + infinite scroll (tách từ evtx.js)
-    treeview.js          # cây điều hướng (tách từ evtx.js)
+    tableview.js         # bảng + header + sort + infinite scroll (tách từ app EVTX hiện tại)
+    treeview.js          # cây điều hướng (tách từ app EVTX hiện tại)
     filterdialog.js      # dialog lọc
     terminal.js          # bash/PowerShell (đã generic sẵn)
     missions-engine.js   # chấm điểm, reveal, tiến độ
@@ -93,7 +99,7 @@ Quy ước đặt tên (chống lẫn lộn ở tầng thấp nhất):
 
 ---
 
-## 2. Manifest — chỗ duy nhất khai báo một domain
+## 2. Manifest, chỗ duy nhất khai báo một domain
 
 `domains/disk/manifest.py`:
 
@@ -107,7 +113,7 @@ MANIFEST = {
     "api_prefix": "/api/disk",
     "windows": [{"id": "disk.browser", "title": "Disk Image", "icon": "i-disk",
                  "entry": "openDiskBrowser()"}],
-    "dataset_root": "disk",          # data/disk → mount vào /work/disk
+    "dataset_root": "disk",          # data/disk, mount vào /work/disk
     "bin_path": "bin/disk",          # thêm vào PATH khi học viên mở terminal của domain này
     "missions": "domains/disk/content/missions.json",
     "cheatsheet": "domains/disk/content/cheatsheet.json",
@@ -115,7 +121,7 @@ MANIFEST = {
 }
 ```
 
-`app.py` chỉ làm 3 việc: đọc mọi manifest → mount route → gửi `/api/domains` cho shell dựng icon.
+`app.py` chỉ làm ba việc: đọc mọi manifest, mount route, rồi gửi `/api/domains` cho shell dựng icon.
 Shell không hard-code chữ "EVTX" ở đâu nữa.
 
 ---
@@ -136,20 +142,20 @@ class EvidenceSource:
 ```
 
 `STORE` hiện tại chính là `EvtxSource`. `DiskSource` implement cùng 4 hàm trên bằng Sleuth Kit,
-UI `tableview` + `filterdialog` dùng lại nguyên xi → **một bug sửa một lần**.
+UI `tableview` và `filterdialog` dùng lại nguyên xi, nên một bug chỉ phải sửa một lần.
 
 ---
 
 ## 4. Chống lẫn lộn ở tầng người dùng (quan trọng nhất)
 
-1. **Không dùng launcher riêng.** Lab trông như một máy Windows thật: màn hình đăng nhập →
-   desktop có icon từng app → Start menu (danh sách app + ô tìm). Mỗi domain chỉ đóng góp icon
+1. Không dùng launcher riêng. Lab trông như một máy Windows thật: màn hình đăng nhập, desktop có
+   icon từng app, Start menu gồm danh sách app và ô tìm. Mỗi domain chỉ đóng góp icon
    và app của nó; người học không phải "chọn chủ đề" ở một màn hình trung gian.
-2. **Mọi cửa sổ có nhãn domain**: tiêu đề `Event Viewer — EVTX`, `Disk Image — DISK`;
+2. Mọi cửa sổ mang nhãn domain: tiêu đề `Event Viewer (EVTX)`, `Disk Image (DISK)`;
    taskbar hiện chấm màu accent của domain.
 3. **Missions có bộ lọc domain** ở đầu trang: `Tất cả · EVTX · DISK · Liên chủ đề`,
    kèm bộ đếm riêng (`EVTX 0/1567`, `DISK 0/0`). Điểm tổng vẫn là 1, nhưng breakdown theo domain.
-4. **Cheatsheet tách tab domain**, giữ nguyên 4 nhóm chức năng (dump → filter → count → decode)
+4. Cheatsheet tách tab theo domain, trong mỗi tab vẫn giữ bốn nhóm chức năng: đổ dữ liệu, lọc, đếm, giải mã
    bên trong mỗi tab. Không bao giờ trộn `evtx_dump` với `mmls` trong cùng một khối.
 5. **Terminal hiển thị domain đang mở**: prompt `lab@evtx:~/evtx$` vs `lab@disk:~/disk$`,
    PATH nạp thêm `bin/<domain>` theo manifest.
@@ -166,31 +172,31 @@ Khái niệm `Case` dùng chung:
 { "case": "case01", "evidence": { "evtx": [12, 47], "disk": ["disk/case01/root.raw"] } }
 ```
 
-- `App.addCase(fileId)` hiện tại đã là mầm của khái niệm này → mở rộng thành `addEvidence(domain, id)`.
+- `App.addCase(fileId)` hiện tại đã là mầm của khái niệm này, sau này mở rộng thành `addEvidence(domain, id)`.
 - Mission loại `cross` khai báo hai bước: `opens: ["evtx:sysmon_lsass", "disk:case01"]`,
   yêu cầu học viên lấy artifact ở module A rồi xác nhận ở module B.
 - Chấm điểm vẫn do `missions-engine` chung đảm nhiệm; chỉ thêm field `domain`.
 
 ---
 
-## 6. Dataset & hạ tầng — cảnh báo thật
+## 6. Dataset và hạ tầng, mấy chỗ cần cảnh báo
 
 | Vấn đề | EVTX hiện tại | Disk (dự kiến) |
 |---|---|---|
-| Kích thước | 60 MB, 278 file | 1 ảnh raw/E01 thực tế: 5–100 GB |
-| Repo | code-only, data tải riêng | y như vậy — **ảnh ổ đĩa không bao giờ vào git** |
-| Xử lý | parse sẵn → `data/index.json` | bắt buộc precompute: `mmls/fls` chạy offline → JSON index; runtime chỉ đọc index + `icat` khi mở 1 file cụ thể |
+| Kích thước | 60 MB, 278 file | một ảnh raw hoặc E01 thực tế nặng 5 đến 100 GB |
+| Repo | code-only, data tải riêng | y như vậy, ảnh ổ đĩa không bao giờ vào git |
+| Xử lý | parse sẵn ra `data/index.json` | phải precompute: chạy `mmls` và `fls` offline rồi ghi JSON index, lúc chạy chỉ đọc index và gọi `icat` khi mở một file cụ thể |
 | RAM free tier (Render 512 MB) | vừa | **không đủ** để mount E01 + parse |
-| Shell | `evtx_dump`, `chainsaw` | cần `sleuthkit`, `ewf-tools` → image Docker phình |
+| Shell | `evtx_dump`, `chainsaw` | cần thêm `sleuthkit`, `ewf-tools`, image Docker sẽ phình |
 
 Khuyến nghị:
 
-- Dùng **ảnh nhỏ huấn luyện**: raw 50–200 MB cắt từ VM mini (Windows 7/10 tối giản), hoặc
+- Dùng ảnh nhỏ để luyện: raw 50 đến 200 MB cắt từ VM mini (Windows 7 hoặc 10 tối giản), hoặc
   chia thành nhiều ảnh nhỏ "mỗi máy nạn nhân một ảnh" để mỗi mission chỉ mở 1 ảnh.
-- Ship kèm `tools/build_index.py` + `manifest.sha256`; app chỉ cần index JSON (~vài MB).
+- Ship kèm script dựng index (giống `tools/parse.py` bên EVTX) và `manifest.sha256`; app chỉ cần index JSON (~vài MB).
 - Deploy: một Docker image chung (union toolset) cho đơn giản; nếu nặng quá thì tách
   `deploy/evtx.Dockerfile` và `deploy/disk.Dockerfile`, cùng `render.yaml` với 2 service.
-- Vẫn giữ nguyên cảnh báo bảo mật: `/api/shell` chạy bash thật → **bắt buộc `LAB_PASSWORD`**
+- Vẫn giữ cảnh báo bảo mật: `/api/shell` chạy bash thật nên bắt buộc đặt `LAB_PASSWORD`
   khi public, lý tưởng là chạy trong container chỉ-mount `data/` (read-only) và `work/` (rw).
 
 ---
@@ -199,12 +205,12 @@ Khuyến nghị:
 
 | Phase | Việc | Ước lượng | Rủi ro |
 |---|---|---|---|
-| P1 | Tách `shell/` + `common/` khỏi `evtx.js`; thêm `manifest.py` + `/api/domains`; route → `/api/evtx/*` (giữ alias cũ để không vỡ test) | ~nửa ngày | trung bình (đụng nhiều file) — làm khi bạn rảnh review |
-| P2 | ~~Launcher "Lab Home"~~ (đã bỏ — desktop Windows thật) + lọc domain trong Missions + tab domain trong Cheatsheet | ~2–3 giờ | thấp |
-| P3 | Skeleton `domains/disk`: `DiskSource` (đọc index precompute) + window "Disk Image" dùng lại tableview/treeview + 15–20 mission | 1–2 ngày sau khi có dataset | trung bình |
+| P1 | Tách `shell/` và `common/` ra khỏi đám file JS của app EVTX; thêm `manifest.py` và `/api/domains`; route sang `/api/evtx/*` nhưng giữ alias cũ để không vỡ test | khoảng nửa ngày | trung bình vì đụng nhiều file, nên làm lúc bạn rảnh review |
+| P2 | Bỏ launcher "Lab Home", dùng desktop Windows thật; thêm lọc domain trong Missions và tab domain trong Cheatsheet | 2 đến 3 giờ | thấp |
+| P3 | Khung `domains/disk`: `DiskSource` đọc index precompute, cửa sổ "Disk Image" dùng lại tableview và treeview, thêm 15 đến 20 mission | 1 đến 2 ngày sau khi có dataset | trung bình |
 | P4 | `Case` + mission `cross` (EVTX ↔ DISK) | 1 ngày | thấp |
 
-P1 và P2 làm được **ngay bây giờ** mà chưa cần dataset disk — sau đó chỉ việc thả `domains/disk` vào.
+P1 và P2 làm được ngay mà chưa cần dataset disk, sau đó chỉ việc thả `domains/disk` vào.
 
 ---
 
@@ -214,6 +220,6 @@ P1 và P2 làm được **ngay bây giờ** mà chưa cần dataset disk — sau
 - [ ] route dưới `/api/<domain>/`, không thêm route phẳng mới
 - [ ] `EvidenceSource` implement đủ `index/query/search/get`
 - [ ] missions + cheatsheet để trong `domains/<id>/content/`, id có prefix
-- [ ] dataset mount riêng, `.gitignore`, có `build_index.py` + sha256
+- [ ] dataset mount riêng, `.gitignore`, có script dựng index và sha256
 - [ ] `manifest.enabled=False` cho tới khi dataset có mặt (launcher không hiện module rỗng)
 - [ ] test: mở cả 2 domain cùng lúc, kiểm tra taskbar/cửa sổ/session không lẫn

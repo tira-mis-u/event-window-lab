@@ -20,10 +20,13 @@ const Domains = (() => {
   /* công cụ dùng chung cho mọi chủ đề (không thuộc riêng domain nào) */
   const TOOLS = [
     { icon: 'i-mission', label: 'Lab Missions', key: 'tools.missions', action: () => openMissions() },
+    { icon: 'i-flag', label: 'CTF ghép flag', key: 'tools.ctf', action: () => openCtf() },
+    { icon: 'i-matrix', label: 'ATT&CK Matrix', key: 'tools.matrix', action: () => openMatrix() },
+    { icon: 'i-cmd', label: 'Lệnh EVTX', key: 'tools.cookbook', action: () => openCookbook() },
     { icon: 'i-cheat', label: 'CLI Cheatsheet', key: 'tools.cheat', action: () => openCheatsheet() },
     { icon: 'i-ps', label: 'Windows PowerShell', key: 'tools.ps', action: () => openTerminal('ps') },
     { icon: 'i-term', label: 'Linux shell', key: 'tools.bash', action: () => openTerminal('bash') },
-    { icon: 'i-help', label: 'How to use', key: 'tools.readme', action: () => openReadme() },
+    { icon: 'i-help', label: 'Hướng dẫn', key: 'tools.readme', action: () => openReadme() },
   ];
 
   async function load() {

@@ -53,7 +53,7 @@ with sync_playwright() as p:
         return f.count;
     }""")
     q1.locator(".q-input").fill(str(n))
-    q1.locator("button.btn", has_text="Check").click()
+    q1.locator("button.btn", has_text="Kiểm tra").click()
     pg.wait_for_timeout(700)
     print(f"q1 answer {n} ->", q1.locator(".q-fb").inner_text()[:60])
     print("score:", pg.inner_text(".m-score").replace("\n", " | ")[:60])

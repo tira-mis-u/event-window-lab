@@ -11,6 +11,8 @@
   --muted:#6d6d6d;
   --menu-hover:#e5f3fb;
   --pane:#f7f9fa;
+  /* chiều cao taskbar: CSS và JS cùng đọc biến này để cửa sổ không lọt xuống dưới thanh */
+  --taskbar-h:48px;
 }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;overflow:hidden}
@@ -31,24 +33,29 @@ body{
 #windows>.win{pointer-events:auto}
 /* Icon desktop tự tràn sang cột mới khi màn hình thấp / có thêm chủ đề,
    thay vì chạy xuống dưới thanh taskbar. */
-#icons{position:absolute;top:14px;left:14px;right:110px;bottom:60px;z-index:1;
-  display:grid;grid-auto-flow:column;grid-template-rows:repeat(auto-fill,minmax(86px,max-content));
-  grid-auto-columns:100px;gap:6px 4px;align-content:start;justify-content:start}
-.dicon{width:96px;padding:8px 4px 6px;border-radius:3px;text-align:center;color:#fff;cursor:default;
+#icons{position:absolute;top:14px;left:14px;right:110px;bottom:calc(var(--taskbar-h,48px) + 12px);z-index:1;
+  display:grid;grid-auto-flow:column;grid-template-rows:repeat(auto-fill,88px);
+  grid-auto-rows:88px;grid-auto-columns:100px;gap:4px 4px;align-content:start;justify-content:start}
+.dicon{width:96px;height:88px;padding:6px 4px 4px;border-radius:3px;text-align:center;color:#fff;cursor:default;
   text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 6px rgba(0,0,0,.7);font-size:11.5px;line-height:1.25}
-.dicon .glyph{width:42px;height:42px;margin:0 auto 5px;display:flex;align-items:center;justify-content:center;
+.dicon .glyph{width:40px;height:40px;margin:0 auto 4px;display:flex;align-items:center;justify-content:center;
   filter:drop-shadow(0 2px 6px rgba(0,0,0,.45))}
 .dicon:hover{background:rgba(255,255,255,.12);outline:1px solid rgba(255,255,255,.25)}
 .dicon.selected{background:rgba(0,120,215,.35);outline:1px solid rgba(120,190,255,.8)}
-.dicon svg{width:42px;height:42px}
+.dicon svg{width:40px;height:40px}
 
 /* ---------------- windows ---------------- */
 .win{position:absolute;display:flex;flex-direction:column;background:var(--win-bg);
   border:1px solid #6f7276;box-shadow:0 18px 48px rgba(0,0,0,.5),0 2px 6px rgba(0,0,0,.4);
-  border-radius:6px;overflow:hidden;min-width:min(420px,calc(100vw - 10px));
-  min-height:min(260px,calc(100vh - 60px))}
+  border-radius:6px;overflow:hidden;
+  /* một chỗ khai báo cỡ nhỏ nhất, JS đọc lại đúng hai biến này khi kéo cạnh */
+  --win-min-w:420px;--win-min-h:260px;
+  min-width:min(var(--win-min-w),calc(100vw - 10px));
+  min-height:min(var(--win-min-h),calc(100vh - var(--taskbar-h,48px) - 12px))}
+body.resizing,body.resizing *{user-select:none!important;cursor:inherit}
 .win.inactive{box-shadow:0 8px 22px rgba(0,0,0,.35)}
-.win.max{left:0!important;top:0!important;width:100%!important;height:calc(100% - 48px)!important;border-radius:0}
+.win.max{left:0!important;top:0!important;width:100%!important;
+  height:calc(100% - var(--taskbar-h,48px))!important;border-radius:0}
 .titlebar{height:30px;display:flex;align-items:center;gap:8px;padding:0 0 0 9px;background:var(--win-bg);
   border-bottom:1px solid #e6e6e6;cursor:default;flex:0 0 auto;user-select:none}
 .win.inactive .titlebar{color:#7a7a7a}
@@ -60,10 +67,28 @@ body{
 .wbtn:hover{background:#e5e5e5}
 .wbtn.close:hover{background:#e81123;color:#fff}
 .wbtn svg{width:10px;height:10px}
-.wbody{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative;background:var(--win-bg)}
-.rz{position:absolute;right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;z-index:5}
-.rz::after{content:"";position:absolute;right:2px;bottom:2px;width:8px;height:8px;
-  border-right:2px solid #b9b9b9;border-bottom:2px solid #b9b9b9}
+.wbody{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative;background:var(--win-bg);
+  /* mỗi cửa sổ là một container: bên trong co giãn theo bề rộng cửa sổ, không theo bề rộng màn hình */
+  container-type:inline-size;container-name:wb}
+
+/* ---- tay nắm đổi kích thước: 4 cạnh + 4 góc ---- */
+.rz{position:absolute;z-index:6;touch-action:none}
+.rz-n,.rz-s{left:9px;right:9px;height:5px;cursor:ns-resize}
+.rz-n{top:0}
+.rz-s{bottom:0}
+.rz-e,.rz-w{top:9px;bottom:9px;width:5px;cursor:ew-resize}
+.rz-e{right:0}
+.rz-w{left:0}
+.rz-ne,.rz-nw,.rz-se,.rz-sw{width:11px;height:11px}
+.rz-nw{left:0;top:0;cursor:nwse-resize}
+.rz-se{right:0;bottom:0;cursor:nwse-resize}
+.rz-ne{right:0;top:0;cursor:nesw-resize}
+.rz-sw{left:0;bottom:0;cursor:nesw-resize}
+/* vạch chéo nhỏ ở góc dưới phải, giống cửa sổ Windows */
+.rz-se::after{content:"";position:absolute;right:2px;bottom:2px;width:8px;height:8px;
+  border-right:2px solid #b9b9b9;border-bottom:2px solid #b9b9b9;pointer-events:none}
+.win.max .rz{display:none}
+.win.resizing .titlebar{pointer-events:none}
 
 /* ---------------- menu bar ---------------- */
 .menubar{display:flex;height:22px;align-items:stretch;background:var(--win-bg);border-bottom:1px solid #ececec;
@@ -88,7 +113,10 @@ body{
 .ev-listwrap .lv-head{border-top:none}
 .ev-actions{width:196px;flex:0 0 196px;background:var(--pane);overflow:auto;padding-bottom:8px}
 .ev-statusbar{height:22px;flex:0 0 22px;border-top:1px solid var(--border-soft);background:var(--chrome);
-  display:flex;align-items:center;gap:14px;padding:0 8px;font-size:11px;color:#333}
+  display:flex;align-items:center;gap:14px;padding:0 8px;font-size:11px;color:#333;overflow:hidden}
+/* thanh trạng thái là MỘT dòng: cửa sổ hẹp thì cắt bớt chứ không xuống dòng tràn ra ngoài */
+.ev-statusbar>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 0 auto}
+.ev-statusbar>span.st-right{margin-left:auto;flex:0 1 auto}
 
 .tnode{display:flex;align-items:center;gap:3px;padding:1px 4px 1px 0;font-size:12px;white-space:nowrap;cursor:default;
   height:20px;border-radius:2px}
@@ -287,8 +315,6 @@ body{
 .missions{flex:1;overflow:auto;padding:12px 14px;background:#fff;user-select:text}
 .mission{border:1px solid #dde3ea;border-radius:4px;margin-bottom:12px;overflow:hidden}
 .mission header{display:flex;align-items:center;gap:8px;background:#f3f7fb;padding:7px 10px;border-bottom:1px solid #e2e9f0}
-.mission header .num{width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff;display:flex;
-  align-items:center;justify-content:center;font-size:11px;font-weight:700}
 .mission header h3{margin:0;font-size:12.5px}
 .mission .mbody{padding:9px 12px;font-size:11.8px;line-height:1.55}
 .mission ol{margin:6px 0 8px 18px;padding:0}
@@ -307,9 +333,180 @@ body{
 .readme table{border-collapse:collapse;margin:6px 0;font-size:11.5px}
 .readme th,.readme td{border:1px solid #dde3ea;padding:3px 8px;text-align:left}
 .readme th{background:#f3f7fb}
+.readme b{color:#12212f}
+.help-tab th{width:130px;vertical-align:top;font-weight:600;color:#13456e;background:#f3f7fb}
+.help-tab td{vertical-align:top}
+.help-foot{margin-top:12px;padding-top:8px;border-top:1px solid #e6eaef;color:#6b7683;font-size:11px}
+
+
+
+/* ---------------- thi thử (exam mode) ---------------- */
+.m-exambar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;padding:6px 10px;
+  background:#fff4d6;border-bottom:1px solid #e0c477;font-size:11.5px;color:#4a3708}
+.ex-clock{font-family:Consolas,monospace;font-size:14px;font-weight:700}
+.ex-clock.low{color:#b00020}
+.ex-info{flex:1 1 auto;min-width:0}
+.m-exambar .btn{height:22px;font-size:11px}
+body.exam-mode .q-link,body.exam-mode .mhint,body.exam-mode #m-expand,body.exam-mode #m-collapse,
+body.exam-mode .m-best,body.exam-mode .m-hintbtn,body.exam-mode .m-runbtn{display:none!important}
+.exam-result{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;width:420px;max-width:86%;
+  background:#fff;border:1px solid #9aa9b8;border-radius:6px;box-shadow:0 18px 48px rgba(0,0,0,.35);padding:16px 18px}
+.exam-result h3{margin:0 0 8px;font-size:14px}
+.ex-big{font-size:22px;font-weight:600;color:#13456e;margin-bottom:4px}
+.ex-sub{font-size:11.5px;color:#4d5b69}
+.ex-tip{margin-top:10px;font-size:11px;color:#6b7683;line-height:1.5}
+.ex-row{display:flex;gap:8px;margin-top:14px}
+.ex-row .btn{min-width:0}
+.m-best{display:block;margin-top:6px;font-size:10.5px;color:#5b6b7b}
+
+
+/* ---------------- CTF — ghép flag ---------------- */
+.ctf{flex:1;display:flex;flex-direction:column;overflow:hidden;background:#fff;min-height:0}
+.ct-top{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:8px 10px;background:var(--chrome);
+  border-bottom:1px solid var(--border-soft)}
+.ct-intro{flex:1 1 auto;font-size:11.5px;line-height:1.5;color:#26313d}
+.ct-q{flex:0 0 240px;height:24px;border:1px solid #b9c3cd;border-radius:3px;padding:0 8px;font-family:inherit;font-size:11.5px}
+.ct-wrap{flex:1;display:flex;min-height:0;overflow:hidden}
+.ct-side{width:260px;flex:0 0 260px;border-right:1px solid var(--border-soft);overflow:auto;background:#f7f9fb;padding:6px}
+.ct-side-h{font-size:11px;color:#4d5b69;padding:4px 6px 6px}
+.ct-item{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:0;background:none;
+  font-family:inherit;font-size:11.5px;padding:5px 7px;border-radius:3px;color:#1b1b1b;cursor:default}
+.ct-item:hover{background:#e8f1fa}
+.ct-item.active{background:#dceaf8;font-weight:600}
+.ct-item.done .ct-item-t{color:#1c6b34}
+.ct-item-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-item-n{flex:0 0 auto;color:#5b6b7b;font-size:10.5px}
+.ct-main{flex:1;overflow:auto;padding:10px 12px 16px;min-width:0}
+.ct-empty{color:#33404d;font-size:12px;line-height:1.6;max-width:640px}
+.ct-empty h3{margin:4px 0 8px;font-size:13.5px}
+.ct-empty ul{margin:4px 0 8px 16px}
+.ct-head{border-bottom:1px solid #e6ebf0;padding-bottom:8px;margin-bottom:8px}
+.ct-title{font-size:13.5px;font-weight:600;color:#12314f}
+.ct-meta{font-size:11px;color:#5b6b7b;margin-top:2px}
+.ct-formula{font-size:11.5px;margin-top:6px;color:#33404d;background:#f4f8fc;border:1px solid #d9e5f0;
+  border-radius:3px;padding:5px 8px;display:inline-block}
+.ct-tools{display:flex;gap:6px;margin-bottom:8px}
+.ct-tools .btn{min-width:0}
+.ct-hint{background:#fbfaf3;border:1px solid #e6dfc2;border-radius:3px;padding:8px 10px;margin-bottom:10px;font-size:11.5px}
+.ct-cmd{display:flex;align-items:center;gap:8px;margin-top:6px}
+.ct-cmd-k{font-family:Consolas,monospace;font-size:10px;background:#e8eef6;border:1px solid #c9d6e4;
+  border-radius:3px;padding:1px 4px;flex:0 0 auto}
+.ct-cmd code{flex:1 1 auto;min-width:0;font-family:Consolas,monospace;font-size:11px;background:#0d2136;
+  color:#d7e6f5;padding:4px 6px;border-radius:3px;overflow-x:auto;white-space:nowrap}
+.ct-step{padding:9px 0;border-bottom:1px solid #eef1f4}
+.ct-step.ok{background:#f6fdf7}
+.ct-q-text{display:flex;gap:8px;align-items:baseline;font-size:12.5px;line-height:1.5}
+.ct-badge{flex:0 0 18px;height:18px;border-radius:50%;background:#e8eef6;color:#33506b;font-size:10.5px;
+  display:inline-flex;align-items:center;justify-content:center;font-weight:600}
+.ct-step.ok .ct-badge{background:#2e7d32;color:#fff}
+.ct-row{display:flex;gap:8px;align-items:center;margin:7px 0 0 26px}
+.ct-row .q-input{flex:1 1 auto}
+.ct-flag{margin-top:12px;padding:10px 12px;border:1px dashed #c9d6e4;border-radius:4px;background:#fbfcfd;font-size:11.5px;color:#5b6b7b}
+.ct-flag.open{border:1px solid #7bbf8b;background:#f3fcf4;color:#1c4d29}
+.ct-flag-h{font-weight:700;margin-bottom:4px}
+.ct-flag-v{font-family:Consolas,monospace;font-size:13px;background:#fff;border:1px solid #bcd2c4;
+  border-radius:3px;padding:3px 7px;color:#123d1d}
+.ct-flag-parts{display:flex;gap:10px;flex-wrap:wrap;margin-top:7px;font-size:11px}
+.ct-part{background:#fff;border:1px solid #d7e5da;border-radius:3px;padding:2px 7px}
+
+/* ---------------- Lệnh EVTX (cookbook) ---------------- */
+.cook{flex:1;display:flex;flex-direction:column;overflow:hidden;background:#fff;min-height:0}
+.cook-top{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:7px 10px;background:var(--chrome);
+  border-bottom:1px solid var(--border-soft)}
+.cook-note{flex:1 1 auto;font-size:11px;color:#4d5b69;line-height:1.45}
+.cook-q{flex:0 0 230px;height:24px;border:1px solid #b9c3cd;border-radius:3px;padding:0 8px;font-family:inherit;font-size:11.5px}
+.cook-list{flex:1;overflow:auto;padding:10px 12px 18px;min-height:0}
+.cook-grp{margin-bottom:14px}
+.cook-h{display:flex;flex-direction:column;gap:2px;margin-bottom:7px;padding-bottom:5px;border-bottom:1px solid #e6ebf0}
+.cook-h b{font-size:12.5px;color:#12314f}
+.cook-why{font-size:11px;color:#5b6b7b;line-height:1.5}
+.cook-card{border:1px solid #e2e8ee;border-radius:4px;padding:7px 9px;margin-bottom:7px;background:#fff}
+.cook-t{font-size:12px;font-weight:600;color:#1b2a38;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cook-badge{font-size:10px;font-weight:500;border-radius:8px;padding:1px 7px;border:1px solid}
+.cook-badge.ok{background:#eefaf0;border-color:#a9d8b4;color:#1c6b34}
+.cook-badge.out{background:#fdf3e7;border-color:#e2c48d;color:#7a4d00}
+.cook-w{font-size:11px;color:#4d5b69;margin:3px 0 6px;line-height:1.5}
+.cook-row{display:flex;gap:7px;align-items:center}
+.cook-code{flex:1 1 auto;min-width:0;font-family:Consolas,monospace;font-size:11px;background:#0d2136;color:#d7e6f5;
+  padding:5px 7px;border-radius:3px;overflow-x:auto;white-space:nowrap}
+.cook-row .btn{min-width:0;flex:0 0 auto}
+
+/* ---------------- Matrix: dải hướng dẫn ---------------- */
+.mx-how{flex:0 0 auto;display:flex;gap:14px;padding:7px 12px;background:#f4f8fc;border-bottom:1px solid #dbe6f1;
+  font-size:11.5px;color:#26313d;line-height:1.45}
+.mx-how b{color:#12314f}
+.mx-step{flex:1 1 0;min-width:0}
+.mx-gloss{font-size:10.5px;color:#5b6b7b;display:block;margin-top:1px}
+
+/* ---------------- ATT&CK Matrix ---------------- */
+.matrix{flex:1;display:flex;flex-direction:column;overflow:hidden;background:#fff;min-height:0}
+.mx-top{display:flex;align-items:center;gap:10px;padding:7px 10px;background:var(--chrome);
+  border-bottom:1px solid var(--border-soft);flex:0 0 auto}
+.mx-tabs{display:flex;gap:4px;flex:0 0 auto}
+.mx-tab{height:24px;padding:0 11px;border:1px solid #b9c3cd;border-radius:3px;background:linear-gradient(#fdfdfd,#eef2f6);
+  font-family:inherit;font-size:11.5px;color:#1b1b1b;cursor:default}
+.mx-tab:hover{background:linear-gradient(#f2f8ff,#dfeaf6)}
+.mx-tab.active{background:#dceaf8;border-color:#7fa9d4;font-weight:600}
+.mx-q{flex:1 1 auto;min-width:120px;height:24px;border:1px solid #b9c3cd;border-radius:3px;padding:0 8px;
+  font-family:inherit;font-size:11.5px}
+.mx-wrap{flex:1;display:flex;min-height:0;overflow:hidden}
+.mx-side{width:214px;flex:0 0 214px;border-right:1px solid var(--border-soft);overflow:auto;background:#f7f9fb;padding:6px}
+.mx-tac{display:flex;justify-content:space-between;gap:6px;width:100%;text-align:left;border:0;background:none;
+  font-family:inherit;font-size:11.5px;padding:5px 7px;border-radius:3px;color:#1b1b1b;cursor:default;align-items:flex-start}
+.mx-tac:hover{background:#e8f1fa}
+.mx-tac.active{background:#dceaf8;font-weight:600}
+.mx-tac-name{min-width:0;line-height:1.25;white-space:normal}
+.mx-tac-n{color:#5b6b7b;font-size:10.5px;flex:0 0 auto}
+.mx-side-note{margin-top:8px;padding:6px 7px;font-size:10.5px;color:#66717d;line-height:1.45;border-top:1px solid #dde4ea}
+.mx-main{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.mx-head,.mx-row{display:grid;grid-template-columns:152px 80px 1fr 156px 50px;gap:0}
+.mx-head{background:linear-gradient(#fafafa,#ededed);border-bottom:1px solid #dcdcdc;flex:0 0 auto}
+.mx-head>div{padding:0 7px;height:23px;line-height:23px;font-size:11.5px;border-right:1px solid #dcdcdc;color:#1b1b1b}
+.mx-rows{flex:1;overflow:auto;min-height:0}
+.mx-row{cursor:default;font-size:11.8px;border-bottom:1px solid #f0f3f6}
+.mx-row:hover{background:#eef6fd}
+.mx-row.sel{background:var(--sel);outline:1px solid var(--sel-border);outline-offset:-1px}
+.mx-row>div{padding:3px 7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.5}
+.mx-c-tac{color:#33506b}
+.mx-c-tech b{font-family:Consolas,monospace;font-size:11px;color:#7a4d00}
+.mx-c-n{text-align:right;color:#5b6b7b}
+.mx-row>.mx-c-eids{white-space:normal;overflow:hidden}   /* hẹp thì chip Event ID xuống dòng, không bị cắt ngang */
+.mx-eid{display:inline-block;background:#eaf2fb;border:1px solid #bcd2e8;border-radius:8px;padding:0 6px;
+  margin-right:3px;font-size:10.5px;color:#13456e;font-family:Consolas,monospace;
+  margin-bottom:1px;line-height:1.5}
+.mx-eid.more{background:#f2f2f2;border-color:#d5d5d5;color:#666}
+.mx-detail{flex:0 0 auto;border-top:1px solid var(--border-soft);background:#fbfcfd;padding:8px 10px;
+  display:flex;gap:12px;max-height:300px;min-height:92px;overflow:auto;font-size:11.5px;line-height:1.5}
+.mx-detail:empty{display:none}
+.mx-d-left{flex:1 1 auto;min-width:0}
+.mx-d-right{flex:0 0 380px;max-width:44%;overflow:auto}
+.mx-d-t{margin-bottom:3px}
+.mx-d-meta{color:#5b6b7b;font-size:11px;margin-bottom:6px}
+.mx-d-btns{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.mx-d-btns .btn{min-width:0}
+.mx-field-grp{margin-bottom:7px}
+.mx-field-id{font-weight:600;color:#13456e;font-size:11px;margin-bottom:2px}
+.mx-field-tab{border-collapse:collapse;width:100%}
+.mx-field-tab th,.mx-field-tab td{border:1px solid #dde4ea;padding:2px 6px;text-align:left;vertical-align:top;font-size:11px}
+.mx-field-tab th{background:#f1f5f9;font-family:Consolas,monospace;white-space:nowrap;width:1%;font-weight:600}
+.mx-d-h{font-weight:600;margin-bottom:5px}
+.mx-d-hint{color:#5b6b7b;font-size:11px;line-height:1.5}
+.mx-ev{border:1px solid #dde4ea;border-radius:4px;padding:6px 8px;margin-bottom:6px;background:#fff;cursor:pointer}
+.mx-ev:hover{border-color:#9cc0e0;background:#f8fbfe}
+.mx-ev-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:4px;font-size:11px;color:#33404d}
+.mx-ev-eid{background:#0a4bb5;color:#fff;border-radius:3px;padding:0 5px;font-size:10.5px;font-family:Consolas,monospace}
+.mx-ev-wait{font-style:italic}
+.mx-lost{flex:1;overflow:auto;padding:10px 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));
+  gap:10px;align-content:start;align-items:start}
+.mx-lost-card{border:1px solid #dde4ea;border-radius:4px;padding:9px 10px;background:#fff}
+.mx-lost-t{font-weight:600;color:#8a1c1c;margin-bottom:3px}
+.mx-lost-w{color:#33404d;margin-bottom:5px}
+.mx-lost-ul{margin:0 0 6px 16px;padding:0;color:#33404d}
+.mx-lost-ul li{margin:1px 0}
+.mx-note{flex:0 0 auto;padding:4px 10px 6px;font-size:10.5px;color:#6b7683;border-top:1px solid #eef1f4;background:#fbfcfd}
 
 /* ---------------- taskbar (Windows 11) ---------------- */
-#taskbar{position:absolute;left:0;right:0;bottom:0;height:48px;
+#taskbar{position:absolute;left:0;right:0;bottom:0;height:var(--taskbar-h,48px);
   background:rgba(28,30,34,.82);backdrop-filter:blur(30px) saturate(1.6);
   display:flex;align-items:center;z-index:200;border-top:1px solid rgba(255,255,255,.07);
   font-family:"Segoe UI Variable Text","Segoe UI",Tahoma,sans-serif}
@@ -419,9 +616,11 @@ body.at-signin #taskbar{opacity:0;pointer-events:none}
 body.at-signin #icons{opacity:0}
 
 /* toast */
-#toast{position:absolute;right:14px;bottom:58px;z-index:300;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+#toast{position:absolute;right:14px;bottom:calc(var(--taskbar-h,48px) + 10px);z-index:300;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
 .toast{background:rgba(20,32,48,.95);color:#eaf1f8;border:1px solid rgba(255,255,255,.14);border-radius:4px;
-  padding:8px 12px;font-size:11.5px;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:380px;animation:tin .18s ease-out}
+  padding:8px 12px;font-size:11.5px;box-shadow:0 8px 24px rgba(0,0,0,.4);
+  /* đường dẫn dài trong toast phải xuống dòng, không đẩy hộp ra ngoài màn hình */
+  max-width:min(380px,calc(100vw - 28px));overflow-wrap:anywhere;animation:tin .18s ease-out}
 @keyframes tin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 ::-webkit-scrollbar{width:15px;height:15px}
 ::-webkit-scrollbar-track{background:#f0f0f0}
@@ -493,11 +692,16 @@ body.at-signin #icons{opacity:0}
   background:#f7f9fc;border-bottom:1px solid transparent;border-radius:4px}
 .mission.open>header{border-bottom-color:#e6ecf3;border-radius:4px 4px 0 0}
 .mission>header:hover{background:#eef3fa}
-.mission .chev{font-size:10px;color:#6a7f95;transition:transform .15s;display:inline-block}
+/* mũi tên và số bài: trước đây tam giác 10px gần như không thấy, còn hộp số 20px cố định
+   nên số ba chữ số (271, 278) tràn ra ngoài. Mũi tên vẽ bằng SVG cho nét đều, số nở theo nội dung. */
+.mission .chev{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;
+  flex:0 0 16px;color:#42596f;transition:transform .15s}
+.mission .chev svg{width:14px;height:14px;display:block}
 .mission.open .chev{transform:rotate(0)}
 .mission:not(.open) .chev{transform:rotate(-90deg)}
-.mission .num{width:20px;height:20px;border-radius:3px;background:#0a4bb5;color:#fff;font-size:10.8px;
-  font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 20px}
+.mission>header .num{min-width:27px;height:27px;padding:0 8px;border-radius:13.5px;background:#0a4bb5;color:#fff;
+  font-size:13px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;
+  flex:0 0 auto;font-variant-numeric:tabular-nums}
 .mission>header h3{margin:0;font-size:13.2px;font-weight:600;color:#16283a;line-height:1.4}
 .mission:not(.open) .mbody{display:none}
 .mbody{padding:12px 14px 15px}
@@ -520,7 +724,7 @@ body.at-signin #icons{opacity:0}
   font-family:"Segoe UI",system-ui,Roboto,Arial,sans-serif;color:#1c2530}
 .cheat-head{flex:0 0 auto;padding:14px 20px 0;border-bottom:1px solid #e2e6ea;background:#fff}
 .cheat-title{font-size:16px;font-weight:600;letter-spacing:.01em;color:#12243a}
-.cheat-sub{margin-top:5px;font-size:12.6px;line-height:1.6;color:#59636f;max-width:840px}
+.cheat-sub{margin-top:5px;font-size:12.6px;line-height:1.6;color:#59636f;max-width:min(840px,100%)}
 .cheat-tabs{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap}
 .cheat-tab{display:flex;align-items:center;gap:8px;border:1px solid #d9dee4;background:#f7f8fa;
   color:#33404e;padding:7px 12px;font-size:12.8px;font-family:inherit;cursor:pointer;
@@ -532,7 +736,8 @@ body.at-signin #icons{opacity:0}
 .cheat-tab.on .tab-num{background:#0b4f9c;color:#fff}
 .cheat-tab .tab-count{font-size:11px;color:#7b8794;font-weight:400}
 .cheat-body{flex:1;overflow:auto;padding:18px 20px 28px;min-height:0}
-.cheat-inner{max-width:980px}
+/* không còn chặn 980px: cửa sổ rộng thì thẻ lệnh rộng theo, không để lại khoảng trống bên phải */
+.cheat-inner{max-width:none}
 .cheat-gh{margin:0 0 6px;font-size:15.5px;font-weight:600;color:#12243a}
 .cheat-idea{margin:0 0 18px;padding:0 0 0 12px;border-left:2px solid #c8d3de;
   font-size:12.9px;line-height:1.7;color:#48545f}
@@ -555,6 +760,9 @@ body.at-signin #icons{opacity:0}
 .cheat-run{flex:0 0 auto;font-family:inherit;font-size:11.4px;font-weight:500;cursor:pointer;
   padding:4px 10px;border-radius:3px;border:1px solid #d2dae2;background:#fff;color:#41505f}
 .cheat-run:hover{background:#eef4fb;border-color:#9fb6cd;color:#1b4c7d}
+.cheat-copy{flex:0 0 auto;font-family:inherit;font-size:11.4px;font-weight:500;cursor:pointer;
+  background:#fff;border:1px solid #dbe2e9;color:#41505f;border-radius:3px;padding:3px 10px}
+.cheat-copy:hover{background:#f2f5f8;border-color:#b9c6d3}
 .cheat-run.ps{border-color:#d3dfee;color:#2b5a8c}
 .cheat-run.bash{border-color:#d5e3d7;color:#35603c}
 .cheat-note{margin-top:7px;font-size:12.2px;line-height:1.6;color:#5c6671}
@@ -594,3 +802,195 @@ body.multi-domain .tb-app[data-domain]{position:relative}
 body.multi-domain .tb-app[data-domain]::before{content:'';position:absolute;left:3px;top:7px;bottom:7px;
   width:3px;border-radius:2px;background:var(--dom-color,transparent)}
 
+
+/* ---------------- co giãn theo bề rộng cửa sổ ---------------- */
+/* Các luật dưới đây bám vào bề rộng của chính cửa sổ (.wbody là container), không bám vào
+   bề rộng màn hình. Kéo cạnh cửa sổ hẹp lại thì bên trong tự xếp lại, y như thu nhỏ trình duyệt. */
+
+/* --- CLI Cheatsheet --- */
+@container wb (max-width: 820px){
+  .cheat-head{padding:12px 14px 0}
+  .cheat-body{padding:14px 14px 22px}
+  .cheat-sub{max-width:none}
+}
+@container wb (max-width: 620px){
+  .cheat-head{padding:10px 11px 0}
+  .cheat-body{padding:12px 11px 18px}
+  .cheat-title{font-size:14.5px}
+  .cheat-sub{font-size:12.1px;line-height:1.55;margin-top:4px}
+  .cheat-tabs{gap:5px;margin-top:10px}
+  .cheat-tab{padding:6px 9px;font-size:12.1px}
+  .cheat-tab .tab-count{display:none}
+  .cheat-gh{font-size:14px}
+  .cheat-idea{font-size:12.2px;line-height:1.6;margin-bottom:14px}
+  .cheat-card{padding:9px 10px 10px}
+  .cheat-cmdrow{flex-wrap:wrap;gap:7px;justify-content:flex-end}
+  .cheat-cmd{font-size:12.6px;flex:1 1 100%}
+  .cheat-copy{padding:5px 12px;order:2}
+  .cheat-run{padding:5px 14px;order:3}
+  .cheat-note{font-size:11.8px}
+}
+
+/* --- CTF ghép flag --- */
+@container wb (max-width: 820px){
+  .ct-top{flex-wrap:wrap;row-gap:6px}
+  .ct-intro{flex:1 1 100%}
+  .ct-q{flex:1 1 220px;min-width:0}
+}
+@container wb (max-width: 660px){
+  .ct-side{width:206px;flex-basis:206px}
+  .ct-main{padding:9px 10px 14px}
+  .ct-formula{display:block}
+}
+@container wb (max-width: 540px){
+  .ct-wrap{flex-direction:column}
+  .ct-side{width:auto;flex:0 0 auto;max-height:34%;border-right:0;
+    border-bottom:1px solid var(--border-soft)}
+  .ct-row{margin-left:0}
+  .ct-q-text{font-size:12px}
+  .ct-tools{flex-wrap:wrap}
+}
+
+/* --- Lệnh EVTX --- */
+@container wb (max-width: 820px){
+  .cook-top{flex-wrap:wrap;row-gap:6px}
+  .cook-note{flex:1 1 100%}
+  .cook-q{flex:1 1 200px;min-width:0}
+}
+@container wb (max-width: 560px){
+  .cook-list{padding:9px 10px 16px}
+  .cook-row{flex-wrap:wrap}
+  .cook-code{flex:1 1 100%}          /* lệnh chiếm trọn dòng, nút xuống dưới canh phải */
+  .cook-row .btn{align-self:flex-end;padding:4px 14px}
+  .cook-t{gap:5px}
+}
+
+/* --- ATT&CK Matrix --- */
+.mx-head,.mx-row{grid-template-columns:minmax(88px,152px) minmax(50px,80px) minmax(0,1fr) minmax(0,158px) 46px}
+@container wb (max-width: 900px){
+  .mx-side{width:172px;flex-basis:172px}
+  .mx-head,.mx-row{grid-template-columns:minmax(64px,110px) minmax(46px,68px) minmax(0,1fr) minmax(0,118px) 42px}
+  .mx-how{padding:6px 9px;font-size:11px;gap:10px}
+}
+/* hẹp nữa thì bỏ cột Tactic: cột trái đã nói đang lọc chiến thuật nào, chừa chỗ cho tên kỹ thuật */
+@container wb (max-width: 760px){
+  .mx-side{width:150px;flex-basis:150px}
+  .mx-c-tac{display:none}
+  .mx-head,.mx-row{grid-template-columns:minmax(46px,66px) minmax(0,1fr) minmax(0,104px) 40px}
+  .mx-tab{padding:0 8px;font-size:11.2px}
+}
+@container wb (max-width: 520px){
+  .mx-wrap{flex-direction:column}
+  .mx-side{width:auto;flex:0 0 auto;max-height:32%;border-right:0;
+    border-bottom:1px solid var(--border-soft)}
+  .mx-detail{flex-direction:column;gap:8px}
+  .mx-d-right{flex:1 1 auto;max-width:none}
+}
+
+/* --- Lab Missions --- */
+@container wb (max-width: 760px){
+  .mission>header{flex-wrap:wrap;row-gap:4px}
+  .mission>header h3{flex:1 1 60%;min-width:0}
+  .mtactic{margin-left:0;white-space:normal}
+}
+@container wb (max-width: 700px){
+  .m-top{flex-wrap:wrap;gap:12px}
+  .m-score{width:100%;flex:1 1 100%}
+}
+@container wb (max-width: 520px){
+  .mbody{padding:10px 10px 13px}
+  .q-row{margin-left:0}
+  .q-fb,.q-ans{margin-left:0}
+  .mission .mfile{font-size:11.2px}
+}
+
+/* --- EVTX Dataset --- */
+@container wb (max-width: 720px){
+  .exp-side{width:228px;flex-basis:228px;padding:10px 11px}
+  .exp-folder .fcount,.exp-file .fcount{font-size:10.8px}
+}
+@container wb (max-width: 600px){
+  .exp-top{flex-wrap:wrap}
+  .exp-top input{flex:1 1 100%}
+  .exp-body{flex-direction:column}
+  .exp-side{width:auto;flex:0 0 auto;max-height:46%;border-left:0;
+    border-top:1px solid var(--border-soft)}
+  .exp-folder{gap:4px}
+  .exp-folder>span:last-child{white-space:nowrap;font-size:10.6px}
+}
+
+/* --- Event Viewer --- */
+@container wb (max-width: 1020px){
+  .ev-tree{width:212px;flex:0 0 212px}
+  .pv-fields{grid-template-columns:1fr}
+}
+@container wb (max-width: 880px){
+  .ev-actions{display:none}
+  .ev-tree{width:182px;flex:0 0 182px}
+}
+@container wb (max-width: 620px){
+  .ev-tree{display:none}
+  .ev-statusbar{gap:8px;padding:0 6px;font-size:10.5px}
+  .ev-statusbar>span.st-right{display:none}
+  .pv-skey{flex-basis:98px}
+  .fkey{flex-basis:110px}
+}
+@container wb (max-width: 700px){
+  .props-grid{grid-template-columns:1fr}
+  .checks{grid-template-columns:1fr}
+  .dialog .dbody{padding:9px 10px}
+  .dialog .dfoot{padding:8px 10px}
+  .pv-k,.pg-k{flex-basis:88px}
+  .props-dvbody{max-height:44vh;min-height:180px}
+  .fgrid .frow{flex-wrap:wrap}
+  .fgrid .frow>label{flex:1 1 100%}
+  .fgrid .frow select{flex:1 1 100%}
+}
+
+/* --- Hướng dẫn dùng lab --- */
+@container wb (max-width: 640px){
+  .readme{padding:11px 12px}
+  .readme h2{font-size:14px}
+  .readme table{display:block;overflow-x:auto;white-space:nowrap}
+  .help-tab th{width:104px}
+}
+
+/* --- terminal --- */
+@container wb (max-width: 480px){
+  .term-scroll{padding:6px 8px 10px}
+  .term{font-size:12px}
+}
+
+/* ---------------- màn hình hẹp: taskbar và màn hình đăng nhập ---------------- */
+/* Ở đây dùng bề rộng màn hình (media query) vì taskbar luôn rộng bằng màn hình. */
+@media (max-width: 980px){
+  .tb-search span{display:none}              /* chỉ còn kính lúp */
+  .tb-search{padding:0 11px}
+  .tb-app .tname{display:none}               /* nút cửa sổ chỉ còn icon */
+  .tb-app{padding:0 8px;min-width:40px;max-width:40px}
+  .tb-center{max-width:calc(100% - 220px)}
+}
+@media (max-width: 720px){
+  .tb-search{display:none}
+  .tray-glyphs{display:none}
+  #case-ind{max-width:120px;overflow:hidden;text-overflow:ellipsis}
+  .tb-center{max-width:calc(100% - 190px)}
+}
+@media (max-width: 520px){
+  #case-ind{display:none}                    /* máy rất hẹp: giữ đồng hồ, bỏ chip vụ đang mở */
+  .tb-center{max-width:calc(100% - 90px)}
+  .tb-clock{font-size:10.5px}
+  .tb-date{font-size:9.5px}
+  .tb-items{gap:1px;padding:0 2px}
+}
+@media (max-width: 640px){
+  .si-clock{padding:24px 0 0 20px}
+  .si-time{font-size:40px;letter-spacing:0}
+  .si-date{font-size:13px}
+  .si-user{margin-top:-24px;padding:0 14px;text-align:center}
+  .si-name{font-size:18px}
+  .si-avatar{width:76px;height:76px}
+  .si-avatar svg{width:46px;height:46px}
+  .si-corner{padding:0 18px 20px;flex-wrap:wrap;gap:8px}
+  .si-btn{min-width:150px}
+}

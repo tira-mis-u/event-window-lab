@@ -181,12 +181,8 @@ async function openEventViewer(opts = {}) {
 
   const st = {
     logs: [],           // opened saved logs [{fileId,name,path,meta}]
-    /* Mở Event Viewer khi đang ở một "máy" thì mặc định là TOÀN BỘ event của máy đó;
-       không chọn máy thì giữ đúng mặc định của Windows là Administrative Events. */
-    view: App.machine
-      ? { type: 'machine', label: 'Máy: ' + App.machine.label }
-      : { key: 'levels:Administrative Events', type: 'admin', label: 'Administrative Events' },
-    filter: { eids: [], exEids: [], levels: App.machine ? [] : [1, 2, 3], q: '', prov: '', sort: 'asc', sortby: 'time',
+    view: { key: 'levels:Administrative Events', type: 'admin', label: 'Administrative Events' },
+    filter: { eids: [], exEids: [], levels: [1, 2, 3], q: '', prov: '', sort: 'asc', sortby: 'time',
               range: 'any', tsince: null, tuntil: null, channel: '' },
     rows: [], total: 0, offset: 0, loading: false, sel: null,
     pvTab: 'general', dvTab: 'friendly', pvOpen: true, pvH: 216,
@@ -204,27 +200,6 @@ async function openEventViewer(opts = {}) {
       }
     });
     return node;
-  }
-
-  /* Clipboard is unavailable on http:// hosts and when the user denies permission:
-     say so instead of toasting success. */
-  async function copyText(text, what) {
-    try {
-      await navigator.clipboard.writeText(text);
-      WM.toast('Đã copy ' + what + '.');
-      return true;
-    } catch (e) {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.cssText = 'position:fixed;left:-9999px;top:0';
-      body.appendChild(ta);
-      ta.select();
-      let ok = false;
-      try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
-      ta.remove();
-      WM.toast(ok ? 'Đã copy ' + what + '.' : 'Không copy được — trình duyệt chặn clipboard. Hãy bôi đen và Ctrl+C.');
-      return ok;
-    }
   }
 
   // ---------------- menus ---------------- (same command set as the real viewer)
@@ -326,29 +301,13 @@ async function openEventViewer(opts = {}) {
 
   // ---------------- tree ----------------
   function treeData() {
-    const machine = App.machine;
-    let channelsAll = EV.channels || {};
-    let scoped = null;
-    if (machine && machine.files && machine.files.length) {
-      const ids = new Set(machine.files);
-      const files = (EV.files || []).filter((f) => ids.has(f.id));
-      scoped = files;
-      channelsAll = {};
-      files.forEach((f) => Object.entries(f.channels || {}).forEach(([c, n]) => {
-        channelsAll[c] = (channelsAll[c] || 0) + n;
-      }));
-    }
+    const channelsAll = EV.channels || {};
     const winLogs = ['Application', 'Security', 'System', 'Setup', 'ForwardedEvents'];
     const asChannels = Object.entries(channelsAll).filter(([c]) => !winLogs.includes(c));
     const node = (label, icon, type, extra, count, children) => ({ label, icon, type, extra, count, children });
     const saved = st.logs.map((l) => node(l.name, 'i-log', 'saved', { fileId: l.fileId }, l.meta.count));
-    const machineNodes = machine
-      ? [node('Máy: ' + machine.label + ' (' + (scoped || []).length + ' log)', 'i-eventvwr', 'machine',
-              {}, (scoped || []).reduce((a, f) => a + (f.count || 0), 0))]
-      : [];
     return [
       node('Event Viewer (Local)', 'i-eventvwr', 'root', {}, null, [
-        ...machineNodes,
         node('Custom Views', 'i-folder', 'folder', {}, null, [
           node('Administrative Events', 'i-log', 'levels', { levels: [1, 2, 3] }, null),
         ]),
@@ -362,9 +321,7 @@ async function openEventViewer(opts = {}) {
                     'i-log', 'channel', { channel: c }, n)))])]
             : []),
         node('Saved Logs', 'i-folder', 'folder', {}, null, saved),
-        machine
-          ? node('Toàn bộ dataset (' + ((EV.stats && EV.stats.files) || 278) + ' files)', 'i-db', 'all', {}, EV.stats ? EV.stats.events : null)
-          : node('EVTX dataset (' + ((EV.stats && EV.stats.files) || 278) + ' files)', 'i-db', 'all', {}, EV.stats ? EV.stats.events : null),
+        node('EVTX dataset (' + ((EV.stats && EV.stats.files) || 278) + ' files)', 'i-db', 'all', {}, EV.stats ? EV.stats.events : null),
       ]),
     ];
   }
@@ -466,15 +423,15 @@ async function openEventViewer(opts = {}) {
 
   // ---------------- list view ----------------
   const COLS = [
-    { k: 'lvl', label: 'Level', w: 78, sortable: true },
-    { k: 'time', label: 'Date and Time', w: 152, sortable: true },
-    { k: 'source', label: 'Source', w: 186, sortable: true },
-    { k: 'eid', label: 'Event ID', w: 72, sortable: true },
-    { k: 'task', label: 'Task Category', w: 140, sortable: true },
+    { k: 'lvl', label: 'Level', w: 70, sortable: true },
+    { k: 'time', label: 'Date and Time', w: 154, sortable: true },
+    { k: 'source', label: 'Source', w: 168, sortable: true },
+    { k: 'eid', label: 'Event ID', w: 66, sortable: true },
+    { k: 'task', label: 'Task Category', w: 120, sortable: true },
   ];
 
   function colsNow() {
-    return st.multifile ? [...COLS, { k: 'file', label: 'Log file', w: 158, sortable: false }] : COLS;
+    return st.multifile ? [...COLS, { k: 'file', label: 'Log file', w: 138, sortable: false }] : COLS;
   }
 
   function renderHead() {
@@ -554,7 +511,7 @@ async function openEventViewer(opts = {}) {
     status.innerHTML = `<span><b>Number of events:</b> ${st.total.toLocaleString()}</span>
       <span>${st.rows.length.toLocaleString()} loaded</span>
       <span><b>Filter:</b> ${bits.length ? esc(bits.join(' · ')) : 'none'}</span>
-      <span class="st-right">${App.machine && !String(st.view.label || '').startsWith('Máy:') ? 'Máy: ' + esc(App.machine.label) + ' · ' : ''}${esc(st.view.label || '')} · times shown in UTC+7</span>`;
+      <span class="st-right">${esc(st.view.label || '')} · times shown in UTC+7</span>`;
   }
 
   function rangeLabel(r) {
@@ -669,11 +626,8 @@ async function openEventViewer(opts = {}) {
       d.rawCount = (d.events || []).length;
       return d;
     }
-    const scope = (App.machine && App.machine.files && App.machine.files.length) ? App.machine.files : null;
     const body = {
-      files: st.view.type === 'channel' || st.view.type === 'provider'
-        ? (App.caseFiles().length ? App.caseFiles() : scope)
-        : scope,
+      files: st.view.type === 'channel' || st.view.type === 'provider' ? (App.caseFiles().length ? App.caseFiles() : null) : null,
       channel: st.view.channel || null,
       provider: f.prov || st.view.provider || null,
       eids: f.eids && f.eids.length ? f.eids : null,
@@ -715,7 +669,7 @@ async function openEventViewer(opts = {}) {
       if (!st.rows.length) {
         lvRows.innerHTML = `<div class="lv-empty">There are no events in this view.<br><br>
           ${st.view.type === 'channel'
-            ? 'Channel này không có event trong phạm vi đang xem.<br>Mở một file .evtx (File → Open Saved Log…) có channel đó rồi chọn lại channel.'
+            ? 'Channel này không có event trong phạm vi đang xem.<br>Mở một file .evtx bằng File rồi Open Saved Log…, chọn file có channel đó và chọn lại channel.'
             : 'Thử Clear Filter, hoặc mở một saved log.'}</div>`;
       } else {
         appendRows(st.rows);
@@ -1021,9 +975,9 @@ async function openEventViewer(opts = {}) {
   function dlgFind() {
     const wrap = el('div');
     wrap.innerHTML = `<div class="field"><label>Find what:</label><input type="text" id="q" value=""></div>
-      <div class="hintline">Nhảy tới event khớp tiếp theo trong view hiện tại (giống Find của Event Viewer):
-        tìm trong Message, Provider, Event ID, Record ID, tên file và toàn bộ EventData. Danh sách <b>không</b> bị lọc.
-        Muốn lọc hẳn thì dùng <i>Action → Filter Current Log</i>.</div>`;
+      <div class="hintline">Nhảy tới event khớp tiếp theo trong view hiện tại, giống Find của Event Viewer.
+        Chỗ tìm gồm Message, Provider, Event ID, Record ID, tên file và toàn bộ EventData. Danh sách không bị
+        lọc, muốn lọc hẳn thì dùng Action rồi Filter Current Log.</div>`;
     const inp = wrap.querySelector('#q');
     setTimeout(() => inp.focus(), 30);
     const ov = modal('Find', wrap, [
@@ -1071,11 +1025,12 @@ async function openEventViewer(opts = {}) {
     const wrap = el('div');
     wrap.style.cssText = 'font-size:12.5px;line-height:1.7;max-width:540px';
     wrap.innerHTML = `<b>Event Viewer (lab edition)</b><br>
-      Đọc trực tiếp 278 file .evtx trong dataset <i>sbousseaden/EVTX-ATTACK-SAMPLES</i>, bố cục giống Event Viewer của Windows 10/11.<br><br>
-      • Chọn event → khung <b>Preview</b> bên dưới hiện ngay message đầy đủ (tab General) và toàn bộ field/XML (tab Details)<br>
-      • Double-click hoặc <b>Enter</b> → <b>Event Properties</b> (General · Details, có Previous/Next)<br>
-      • <b>Action → Filter Current Log</b> (Ctrl+F) lọc theo Level / Provider / Event ID / khoảng thời gian, tab XML cho thấy query tương đương<br>
-      • Click tiêu đề cột để sắp xếp; <b>Saved Logs</b> trên cây = các file .evtx đã mở`;
+      Đọc trực tiếp 278 file .evtx trong dataset <i>sbousseaden/EVTX-ATTACK-SAMPLES</i>, bố cục giống Event
+      Viewer của Windows 10/11. Chọn một event thì khung Preview bên dưới hiện message đầy đủ ở tab General
+      và toàn bộ field cùng XML ở tab Details. Double-click hoặc bấm Enter để mở Event Properties, trong đó
+      có tab General, tab Details và hai nút Previous, Next. Bấm Action rồi Filter Current Log hoặc Ctrl+F để
+      lọc theo level, provider, Event ID và khoảng thời gian; tab XML trong hộp lọc hiện câu query tương đương.
+      Bấm tiêu đề cột để sắp xếp. Mục Saved Logs trên cây là những file .evtx đã mở.`;
     modal('About Event Viewer', wrap, [['OK', null, true]], 580);
   }
 
@@ -1133,7 +1088,7 @@ async function openEventViewer(opts = {}) {
     await reload();
     const kid = $$('.tnode', tree).find((r) => r.dataset.key === 'saved:' + fileId);
     if (kid) kid.scrollIntoView({ block: 'nearest' });
-    WM.toast(`Opened <b>${esc(f.path)}</b> — ${f.count} events, channel: ${Object.keys(f.channels)[0] || 'n/a'}`);
+    WM.toast(`Đã mở <b>${esc(f.path)}</b>, ${f.count} event, channel ${Object.keys(f.channels)[0] || 'không rõ'}`);
   }
 
   /* applied when another window (Explorer deep search) asks to show a text match */
@@ -1186,8 +1141,8 @@ async function openEventViewer(opts = {}) {
   EV.instances.ev = { openFile, reload, applyQ, body, findNext, resync: () => { renderTree(); reload(); } };
 
   const win = WM.create({
-    id: 'ev', title: 'Event Viewer', icon: 'i-eventvwr', domain: 'evtx', w: Math.min(1380, window.innerWidth - 40),
-    h: Math.min(790, window.innerHeight - 72), x: 32, y: 12, body,
+    id: 'ev', title: 'Event Viewer', icon: 'i-eventvwr', domain: 'evtx', w: Math.min(1290, window.innerWidth - 152),
+    h: Math.min(700, window.innerHeight - 118), x: 134, y: 22, body,
   });
   if (opts.fileId != null) openFile(opts.fileId, opts.q);
   else reload();
@@ -1206,7 +1161,5 @@ EV.loadIndex = async function () {
   const agg = {};
   d.files.forEach((f) => Object.entries(f.channels).forEach(([c, n]) => { agg[c] = (agg[c] || 0) + n; }));
   EV.channels = agg;
-  const s = document.getElementById('tray-stats');
-  if (s) s.textContent = `${d.stats.files} logs · ${d.stats.events.toLocaleString()} events`;
   return d;
 };
