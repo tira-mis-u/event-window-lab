@@ -1,9 +1,10 @@
 # ---- dataset: never commit .evtx files (50 MB of real malware telemetry) ----
-evtx/
-evtx-repo/
+# dataset ở gốc repo (anchor bằng / để KHÔNG nuốt server/domains/evtx/ và static/domains/evtx/)
+/evtx/
+/evtx-repo/
 *.evtx
-data/files/
-data/index.json
+/data/files/
+/data/index.json
 
 # ---- generated / local ----
 work/
@@ -16,3 +17,4 @@ __pycache__/
 # ---- screenshots produced by the audit tools ----
 tools/*.png
 tools/audit/
+tools/ui/

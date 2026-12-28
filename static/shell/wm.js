@@ -6,6 +6,12 @@ const WM = (() => {
   const tb = () => document.getElementById('tb-items');
   const layer = () => document.getElementById('windows');
 
+  /* Nhãn domain chỉ hiện khi lab có nhiều hơn 1 chủ đề (body.multi-domain),
+     nên giao diện Event Viewer vẫn giống Windows thật khi chỉ có EVTX. */
+  function domAccent(id) {
+    return getComputedStyle(document.documentElement).getPropertyValue('--accent-' + id).trim();
+  }
+
   function iconSvg(id, cls) {
     return `<svg class="${cls || ''}"><use href="#${id}"/></svg>`;
   }
@@ -38,7 +44,7 @@ const WM = (() => {
     if (o.id && wins.has(o.id)) { focus(o.id); return wins.get(o.id); }
     const el = document.createElement('div');
     el.className = 'win';
-    const dw = window.innerWidth, dh = window.innerHeight - 40;
+    const dw = window.innerWidth, dh = window.innerHeight - 48;
     const w = Math.max(320, Math.min(o.w || 900, dw - 16));
     const h = Math.max(200, Math.min(o.h || 560, dh - 12));
     const maxX = Math.max(20, dw - w), maxY = Math.max(20, dh - h);
@@ -62,7 +68,10 @@ const WM = (() => {
     layer().appendChild(el);
     const body = el.querySelector('.wbody');
     if (o.body) body.appendChild(o.body);
-    const rec = { id: o.id || ('w' + Math.random().toString(36).slice(2)), el, body, title: o.title || '', minimized: false, o };
+    const rec = { id: o.id || ('w' + Math.random().toString(36).slice(2)), el, body, title: o.title || '',
+                  domain: o.domain || null, minimized: false, o };
+    if (o.domain) el.dataset.domain = o.domain;
+    el.dataset.winId = rec.id;
     wins.set(rec.id, rec);
 
     el.addEventListener('mousedown', () => focus(rec.id), true);
@@ -153,6 +162,11 @@ const WM = (() => {
       const d = document.createElement('div');
       const active = !r.minimized && r.id === focusedId;
       d.className = 'tb-app' + (active ? ' active' : '') + (r.minimized ? ' min' : '');
+      if (r.domain) {
+        d.dataset.domain = r.domain;               /* thanh màu domain chỉ hiện khi có >1 chủ đề */
+        const acc = domAccent(r.domain);
+        if (acc) d.style.setProperty('--dom-color', acc);
+      }
       d.title = r.title + (r.minimized ? ' (đang thu nhỏ)' : '');
       d.innerHTML = `${iconSvg(r.o.icon || 'i-doc')}<span class="tname">${esc(r.title)}</span>`;
       d.onclick = () => {
@@ -206,10 +220,18 @@ const WM = (() => {
     clearTimeout(_rzT);
     _rzT = setTimeout(fitAll, 80);
   });
-  setInterval(() => {
+  /* đồng hồ tray kiểu Windows: giờ ở trên, ngày ở dưới */
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const paintClock = () => {
     const c = document.getElementById('clock');
-    if (c) c.textContent = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-  }, 1000);
+    if (!c) return;
+    const d = new Date();
+    c.innerHTML = pad2(d.getHours()) + ':' + pad2(d.getMinutes()) +
+      '<br><span class="tb-date">' + pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + '/' + d.getFullYear() + '</span>';
+    c.title = d.toLocaleString('vi-VN');
+  };
+  paintClock();
+  setInterval(paintClock, 10000);
 
   return { create, close, focus, minimize, exists, get, toast, iconSvg, nextPos, fitAll,
            get focused() { return focusedId; } };

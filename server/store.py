@@ -139,6 +139,8 @@ class Store:
     # ---------------------------------------------------- paged query (Event Viewer)
     def query(self, files=None, channel=None, provider=None, eids=None, levels=None, q=None,
               sort="asc", offset=0, limit=500, sortby="time", tsince=None, tuntil=None):
+        offset = max(0, int(offset or 0))          # negative offset used to return the tail of the list
+        limit = max(1, int(limit or 500))
         fids = files if files else [f["id"] for f in self.files]
         chl = channel.lower() if channel else None
         provl = provider.lower() if provider else None

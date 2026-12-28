@@ -1,0 +1,12 @@
+# Không đưa dataset thô / artifact vào build context (image tự clone + parse khi build).
+# GIỮ LẠI data/cheatsheet.json — đó là dữ liệu tĩnh của UI.
+evtx-repo/
+data/files/
+data/index.json
+work/
+**/__pycache__/
+tools/*.png
+tools/audit/
+.git/
+.venv/
+node_modules/

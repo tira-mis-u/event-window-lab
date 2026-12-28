@@ -51,36 +51,66 @@ Tuỳ chọn: `PORT=9000 ./start.sh`.
 
 ## Cấu trúc
 
+Lab là **một desktop shell + nhiều "chủ đề" (domain)**. Thêm chủ đề mới = thêm 1 thư mục
+`server/domains/<id>/` (khai báo trong `manifest.py`) + `static/domains/<id>/`, không sửa domain khác.
+
 ```
 lab/
-├── start.sh                 # launcher (cài deps + parse nếu cần + uvicorn)
-├── evtx-repo/               # 278 file .evtx gốc (dataset, GPL) — cũng mount là ./evtx cho bash
+├── start.sh                    # launcher (cài deps + parse nếu cần + uvicorn)
+├── evtx-repo/                  # 278 file .evtx gốc (dataset, GPL) — mount là ./evtx cho bash
 ├── data/
-│   ├── index.json           # metadata cả dataset (size, sha256, channel, eventId, time range)
-│   └── files/<id>.json      # event đã parse (compact tuple) cho từng file
+│   ├── index.json              # metadata cả dataset (size, sha256, channel, eventId, time range)
+│   └── files/<id>.json         # event đã parse (compact tuple) cho từng file
 ├── server/
-│   ├── app.py               # FastAPI: /api/index /api/file /api/query /api/ps /api/shell /api/search /api/missions
-│   ├── store.py             # load dataset, paging/query (sort by time/id/level/source/task, time range), virtual FS
-│   ├── tasks.py             # Task Category labels (Sysmon/Security) dùng chung cho API + UI
-│   ├── powershell.py        # interpreter PowerShell-subset
-│   ├── messages.py          # render message kiểu Windows (4624, 4688, Sysmon 1/3/7/10/11/13/20/21, 7045, 1102…)
-│   └── shell.py             # chạy bash trong sandbox (timeout 30s, chặn lệnh phá hoại)
-├── static/                  # UI (index.html + css + js: wm, terminal, evtx, explorer, missions, app)
-├── tools/parse.py           # build lại data/ từ evtx-repo (chạy lại nếu thay dataset)
-├── tools/verify_missions.py  # gửi lại đáp án của cả 1.534 câu qua API để chắc 100% câu đều chấm đúng
-├── tools/gen_drills.py      # sinh 245 bài drill từ data/index.json (idempotent)
-├── tools/verify_cli.py      # chạy toàn bộ lệnh hint (PS + bash) & cheatsheet qua API, fail = 0
-├── tools/test_terminal.py   # Playwright: inline prompt, ↑/↓, Tab, Ctrl+L/C, focus/selection, autoscroll, cheatsheet
-├── tools/audit_ui.py        # audit toàn bộ cửa sổ: console error, [object Object], cỡ chữ, overflow, latency reveal
-├── bin/                     # evtx_dump / evtx_dump_json wrapper (bản pip bị lỗi import 'scripts')
-└── missions.json            # 278 bài lab (33 phân tích sâu + 245 drill)
+│   ├── app.py                  # lắp ráp: route + mount shell + registry domain
+│   ├── domains/                # ★ MỖI CHỦ ĐỀ MỘT THƯ MỤC
+│   │   ├── __init__.py         #    tự quét */manifest.py -> DOMAINS, /api/domains
+│   │   ├── evtx/manifest.py    #    Windows Event Log: dataset ./evtx, accent xanh, 2 cửa sổ
+│   │   └── disk/manifest.py    #    Khai phá ổ đĩa: KHUNG sẵn, đang enabled=False
+│   ├── store.py                # load dataset + query/paging + virtual FS  (= EvidenceSource của evtx)
+│   ├── tasks.py                # Task Category labels (dùng chung cho API + UI)
+│   ├── powershell.py           # interpreter PowerShell-subset
+│   ├── messages.py             # render message kiểu Windows (4624, 4688, Sysmon…)
+│   └── shell.py                # chạy bash trong sandbox (timeout 30s, chặn lệnh phá hoại)
+├── static/
+│   ├── shell/                  # desktop shell — KHÔNG chứa logic chủ đề
+│   │   ├── registry.js         #    Domains: nạp /api/domains, icon + accent + opener
+│   │   ├── wm.js               #    cửa sổ, taskbar, toast, focus, cascade
+│   │   ├── signin.js           #    màn hình đăng nhập kiểu Windows (một máy duy nhất)
+│   │   └── desktop.js          #    icon desktop, Start menu, tray, boot
+│   ├── common/                 # công cụ dùng chung mọi chủ đề
+│   │   ├── terminal.js  missions.js (có lọc theo chủ đề)  cheatsheet.js (tab theo chủ đề)
+│   ├── domains/
+│   │   └── evtx/               # ★ viewer.js (Event Viewer) · dataset.js (EVTX Dataset)
+│   └── css/app.css             # 1 stylesheet, biến --accent-<domain>
+├── tools/                      # parse.py, verify_missions.py, gen_drills.py, verify_cli.py,
+│                               # test_terminal.py, audit_ui.py, audit_deep*.py, ui_shots.py
+├── bin/                        # evtx_dump / evtx_dump_json wrapper
+├── missions.json               # 278 bài lab (33 phân tích sâu + 245 drill)
+└── ARCHITECTURE-multi-domain.md # thiết kế khi mở rộng sang disk forensics
 ```
+
+### Thêm một chủ đề mới
+
+1. `server/domains/<id>/manifest.py` — khai báo id/label/accent/icon, `api_prefix`, `dataset_root`,
+   `windows`, `stats()`, `enabled`.
+2. Route của chủ đề: đặt dưới `/api/<id>/…` (helper `app.add_api_route` trong `app.py` đã tự mount
+   `index|file|query|search|missions|cheatsheet` cho mọi domain đang khai báo).
+3. `static/domains/<id>/…` + một dòng trong `OPENERS` của `static/shell/registry.js`.
+4. Missions/cheatsheet của chủ đề: id có prefix `<id>:…`, `domain: "<id>"` trong JSON — UI tự lọc.
+5. Dataset: thư mục riêng (`data/<id>/` hoặc `./<id>`), **không commit** ảnh/log nặng.
+
+Khi lab có >1 chủ đề, shell tự bật `body.multi-domain`: chip lọc chủ đề trong Missions,
+tab chủ đề trong Cheatsheet, và thanh màu chủ đề trên taskbar. Với 1 chủ đề, giao diện giữ
+nguyên như Windows thật (không thêm nhãn thừa).
 
 ## API (dùng lại được cho script của bạn)
 
 | Endpoint | Mô tả |
 |---|---|
+| `GET /api/domains` | danh sách chủ đề (label/accent/icon/dataset_root/stats/enabled) — shell dựng UI từ đây |
 | `GET /api/index` | danh sách 278 file + stats |
+| `GET /api/evtx/…` | bản namespaced của mọi route dưới đây (`/api/evtx/query`, `/api/evtx/file/12`, …); đường phẳng cũ vẫn giữ |
 | `GET /api/file/{id}?offset=&limit=&q=&eids=&levels=&provider=&sort=&sortby=&tsince=` | event của 1 file, có phân trang/lọc/sắp xếp |
 | `POST /api/query` | `{files,channel,provider,eids,levels,q,sort,offset,limit,sortby,tsince,tuntil}` — truy vấn nhiều file (`sortby`: `time|id|level|source|task`) |
 | `POST /api/ps` | `{cmd, sid, case:[ids]}` → chạy PowerShell-subset |

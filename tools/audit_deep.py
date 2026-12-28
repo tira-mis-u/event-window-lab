@@ -6,7 +6,7 @@ Exit code 0 = no failures. Every check prints PASS/FAIL with the measured value.
 import asyncio, json, sys, time
 from playwright.async_api import async_playwright
 
-URL = "http://localhost:8099/"
+URL = "http://localhost:8099/?start=0"
 SHOT = "--shot" in sys.argv
 OUT = "/home/user/lab/tools/audit"
 
