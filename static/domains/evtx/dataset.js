@@ -24,6 +24,11 @@ function openExplorer() {
         || Object.keys(f.eventIds).some((e) => e === ql))) return;
       (groups[f.folder] = groups[f.folder] || []).push(f);
     });
+    if (!Object.keys(groups).length) {
+      list.innerHTML = `<div class="lv-empty">Không có file nào khớp “${esc(ql)}”.<br><br>
+        Thử từ khoá ngắn hơn (vd <b>sysmon</b>, <b>lsass</b>) hoặc xoá ô lọc.</div>`;
+      return;
+    }
     Object.entries(groups).forEach(([folder, files]) => {
       const h = el('div', 'exp-folder');
       h.innerHTML = `<svg style="width:14px;height:14px"><use href="#i-folder"/></svg>
@@ -34,6 +39,7 @@ function openExplorer() {
         d.innerHTML = `<svg style="width:13px;height:13px"><use href="#i-log"/></svg>
           <span class="fname">${esc(f.name)}</span>
           <span class="fcount">${f.count} · ${Object.keys(f.channels).map((c) => c.split('/')[0].replace('Microsoft-Windows-', '')).join(', ')}</span>`;
+        d.title = f.path;
         d.onclick = () => { selected = f; $$('.exp-file', list).forEach((x) => x.classList.remove('sel')); d.classList.add('sel'); renderSide(f); };
         d.ondblclick = () => { App.addCase(f.id); openEventViewer({ fileId: f.id }); };
         list.appendChild(d);
@@ -98,6 +104,7 @@ function openExplorer() {
       row.innerHTML = `<svg style="width:13px;height:13px"><use href="#${levelIcon(hit.lvl)}"/></svg>
         <span class="fname">${esc(fmtTime(hit.t))} · ID ${hit.eid} · ${esc(hit.prov)}</span>
         <span class="fcount">${esc(hit.name)}</span>`;
+      row.title = `${hit.prov} · event ${hit.eid} · ${hit.name}`;
       row.onclick = () => {
         App.addCase(hit.fileId);
         openEventViewer({ fileId: hit.fileId, q });
@@ -123,5 +130,8 @@ function openExplorer() {
     renderSide(null);
   }
 
-  WM.create({ id: 'exp', title: 'EVTX Dataset — 278 saved logs', icon: 'i-db', w: 900, h: 560, x: 110, y: 60, body });
+  const dStat = (Domains.get('evtx') || {}).stats;
+  const nFiles = dStat && dStat.files ? dStat.files : 278;
+  WM.create({ id: 'exp', title: 'EVTX Dataset — ' + nFiles + ' saved logs', icon: 'i-db', domain: 'evtx',
+              w: 900, h: 560, x: 110, y: 60, body });
 }

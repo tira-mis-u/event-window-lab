@@ -42,6 +42,11 @@ async function openMissions() {
   top.append(intro, scoreBox);
   body.appendChild(top);
 
+  /* ---- lọc theo chủ đề: chỉ hiện khi lab có nhiều hơn 1 domain ---- */
+  const DOMS = (data.domains || []).filter((d) => MS.some((m) => m.domain === d.id));
+  let domFilter = '';
+  const qCount = (domainId) => MS.reduce((a, m) => a + (domainId && m.domain !== domainId ? 0 : m.questions.length), 0);
+
   const bar = el('div', 'm-filter');
   bar.innerHTML = `<input type="text" id="m-q" placeholder="Tìm bài theo tên / file / tactic…">
     <select id="m-kind">
@@ -57,6 +62,25 @@ async function openMissions() {
 
   const list = el('div', 'm-list');
   body.appendChild(list);
+
+  if (DOMS.length > 1) {
+    const chips = el('div', 'm-doms');
+    const mk = (label, id, accent) => {
+      const b = el('button', 'm-chip' + (domFilter === id ? ' active' : ''), label);
+      if (accent) b.style.setProperty('--dom-color', accent);
+      b.onclick = () => {
+        domFilter = id;
+        $$('.m-chip', chips).forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        applyFilter();
+        paintScore();
+      };
+      return b;
+    };
+    chips.appendChild(mk('Tất cả chủ đề (' + MS.length + ')', ''));
+    DOMS.forEach((d) => chips.appendChild(mk(d.short || d.label, d.id, d.accent)));
+    bar.parentNode.insertBefore(chips, bar);
+  }
 
   Array.from(new Set(MS.filter((m) => m.kind !== 'drill').map((m) => m.tactic.split('(')[0].trim())))
     .sort().forEach((t) => {
@@ -78,12 +102,24 @@ async function openMissions() {
     return n;
   }
 
+  function countOksIn(pred) {
+    let n = 0;
+    Object.keys(state).forEach((mi) => {
+      const m = MS[Number(mi)];
+      if (!m || (pred && !pred(m))) return;
+      Object.keys(state[mi] || {}).forEach((qi) => { if (state[mi][qi] === 'ok') n++; });
+    });
+    return n;
+  }
+
   function paintScore() {
-    const n = countOks();
-    const pct = Math.round((n / totalQ) * 100);
+    const n = countOksIn(domFilter ? (m) => m.domain === domFilter : null);
+    const denom = qCount(domFilter);
+    const pct = denom ? Math.round((n / denom) * 100) : 0;
     const pctTxt = pct === 0 && n > 0 ? '&lt;1' : pct;
-    scoreBox.innerHTML = `<div class="m-score-num">${n}/${totalQ}</div>
-      <div class="m-score-lab">câu đúng · ${pctTxt}%</div>
+    const dName = domFilter ? ((DOMS.find((d) => d.id === domFilter) || {}).short || '') : '';
+    scoreBox.innerHTML = `<div class="m-score-num">${n}/${denom}</div>
+      <div class="m-score-lab">câu đúng${dName ? ' · ' + esc(dName) : ''} · ${pctTxt}%</div>
       <div class="m-bar"><div class="m-bar-in" style="width:${Math.max(pct, 1)}%"></div></div>
       <button class="btn" id="m-reset" style="margin-top:7px;min-width:0;height:22px;font-size:11px">Reset điểm</button>`;
     scoreBox.querySelector('#m-reset').onclick = () => {
@@ -362,6 +398,8 @@ async function openMissions() {
     card.dataset.search = (m.title + ' ' + m.file + ' ' + m.tactic).toLowerCase();
     card.dataset.tactic = m.tactic.split('(')[0].trim();
     card.dataset.kind = m.kind || 'deep';
+    card.dataset.domain = m.domain || '';
+    card.dataset.file = m.file || '';
     const head = el('header');
     head.innerHTML = `<span class="chev">▾</span><div class="num">${mi + 1}</div><h3>${esc(m.title)}</h3>
       <span class="mtactic">${esc(m.tactic)}</span>
@@ -372,8 +410,16 @@ async function openMissions() {
     const rec = { card, built: false, bodies: null };
     cards.push(rec);
 
+    head.tabIndex = 0;
+    head.setAttribute('role', 'button');
+    head.setAttribute('aria-expanded', mi === 0 ? 'true' : 'false');
+    head.addEventListener('keydown', (e) => {
+      if (e.target !== head) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); head.click(); }
+    });
     head.onclick = () => {
       const opening = !card.classList.contains('open');
+      head.setAttribute('aria-expanded', opening ? 'true' : 'false');
       card.classList.toggle('open');
       if (opening && !rec.built) { buildBody(mi, rec); paintProgress(mi); }
     };
@@ -395,6 +441,7 @@ async function openMissions() {
       if (k && c.dataset.kind !== k) ok = false;
       if (t && c.dataset.tactic !== t) ok = false;
       if (todo && c.dataset.done === '1') ok = false;
+      if (domFilter && c.dataset.domain !== domFilter) ok = false;
       c.style.display = ok ? '' : 'none';
       if (ok) shown++;
     });

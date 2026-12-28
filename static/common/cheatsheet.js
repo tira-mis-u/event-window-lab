@@ -15,9 +15,23 @@ async function openCheatsheet() {
 
   const body = el('div', 'cheat');
   const head = el('div', 'cheat-head');
+  const doms = Domains.enabled();
+  const dom = doms[0] || { id: 'evtx', label: 'Windows Event Log', short: 'EVTX', accent: '#0a63b0' };
   const title = el('div', 'cheat-title', 'CLI cheatsheet');
+  if (doms.length > 1) {
+    /* nhiều chủ đề: mỗi chủ đề một tab, không trộn lệnh của domain này sang domain khác */
+    const dtabs = el('div', 'cheat-dtabs');
+    doms.forEach((d, i) => {
+      const b = el('button', 'm-chip' + (i === 0 ? ' active' : ''), d.short || d.label);
+      b.style.setProperty('--dom-color', d.accent || '#0a63b0');
+      b.onclick = () => window.openCheatsheetDomain && window.openCheatsheetDomain(d.id);
+      dtabs.appendChild(b);
+    });
+    head.appendChild(dtabs);
+  }
   const sub = el('div', 'cheat-sub',
-    'Bốn nhóm thao tác dùng đi dùng lại trên mọi loại log. Mỗi lệnh là một dòng thật — bấm “Chạy” để mở terminal và thực thi.');
+    'Bốn nhóm thao tác dùng đi dùng lại trên mọi loại log <b>' + esc(dom.short || dom.id) + '</b>. ' +
+    'Mỗi lệnh là một dòng thật — bấm “Chạy” để mở terminal và thực thi.');
   head.append(title, sub);
   const tabs = el('div', 'cheat-tabs');
   head.appendChild(tabs);

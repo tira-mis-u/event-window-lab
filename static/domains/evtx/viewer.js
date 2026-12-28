@@ -181,12 +181,51 @@ async function openEventViewer(opts = {}) {
 
   const st = {
     logs: [],           // opened saved logs [{fileId,name,path,meta}]
-    view: { key: 'levels:Administrative Events', type: 'admin', label: 'Administrative Events' },
-    filter: { eids: [], exEids: [], levels: [1, 2, 3], q: '', prov: '', sort: 'asc', sortby: 'time',
+    /* Mở Event Viewer khi đang ở một "máy" thì mặc định là TOÀN BỘ event của máy đó;
+       không chọn máy thì giữ đúng mặc định của Windows là Administrative Events. */
+    view: App.machine
+      ? { type: 'machine', label: 'Máy: ' + App.machine.label }
+      : { key: 'levels:Administrative Events', type: 'admin', label: 'Administrative Events' },
+    filter: { eids: [], exEids: [], levels: App.machine ? [] : [1, 2, 3], q: '', prov: '', sort: 'asc', sortby: 'time',
               range: 'any', tsince: null, tuntil: null, channel: '' },
     rows: [], total: 0, offset: 0, loading: false, sel: null,
     pvTab: 'general', dvTab: 'friendly', pvOpen: true, pvH: 216,
   };
+
+  /* Anything that answers to a mouse click must answer to Enter/Space too — the whole window
+     used to be unreachable by keyboard (only the event list had tabindex). */
+  function kbdify(node, onActivate) {
+    node.tabIndex = 0;
+    node.addEventListener('keydown', (e) => {
+      if (e.target !== node) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (onActivate) onActivate(); else node.click();
+      }
+    });
+    return node;
+  }
+
+  /* Clipboard is unavailable on http:// hosts and when the user denies permission:
+     say so instead of toasting success. */
+  async function copyText(text, what) {
+    try {
+      await navigator.clipboard.writeText(text);
+      WM.toast('Đã copy ' + what + '.');
+      return true;
+    } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+      body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+      ta.remove();
+      WM.toast(ok ? 'Đã copy ' + what + '.' : 'Không copy được — trình duyệt chặn clipboard. Hãy bôi đen và Ctrl+C.');
+      return ok;
+    }
+  }
 
   // ---------------- menus ---------------- (same command set as the real viewer)
   function menuDefs() {
@@ -206,8 +245,8 @@ async function openEventViewer(opts = {}) {
         ['Clear Filter', () => clearFilter()],
         ['sep'],
         ['Event Properties…', () => st.sel && dlgEvent(st.sel), !st.sel, 'Enter'],
-        ['Copy Message', () => st.sel && navigator.clipboard.writeText(msgText(st.sel)), !st.sel],
-        ['Copy XML', () => st.sel && navigator.clipboard.writeText(buildXml(st.sel)), !st.sel],
+        ['Copy Message', () => st.sel && copyText(msgText(st.sel), 'message'), !st.sel],
+        ['Copy XML', () => st.sel && copyText(buildXml(st.sel), 'XML'), !st.sel],
         ['sep'],
         ['Show all dataset events', () => { st.view = { type: 'all', label: 'All dataset events' }; reload(); }],
       ]],
@@ -240,13 +279,28 @@ async function openEventViewer(opts = {}) {
         const [text, fn, disabled, kbd] = it;
         const d = el('div', 'item' + (disabled ? ' disabled' : ''), esc(text));
         if (kbd) d.innerHTML += `<span class="kbd">${kbd}</span>`;
-        if (!disabled) d.onclick = (e) => { e.stopPropagation(); closeAllMenus(); fn(); };
+        if (!disabled) {
+          d.onclick = (e) => { e.stopPropagation(); closeAllMenus(); fn(); };
+          d.setAttribute('role', 'menuitem');
+          kbdify(d);
+        }
         dd.appendChild(d);
       });
       m.dataset.label = label;
+      m.setAttribute('role', 'menuitem');
       m.appendChild(dd);
+      kbdify(m);
       /* Disabled state (e.g. "Save All Events" needs a loaded view) changes as the user works,
          so the bar is rebuilt every time a menu is opened instead of once at page load. */
+      m.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        /* opening rebuilds the whole bar, so re-find our node before focusing inside it */
+        if (!m.classList.contains('open')) m.click();
+        const nm = $$('.menu', menu).find((x) => x.dataset.label === label) || m;
+        const first = nm.querySelector('.dropdown .item:not(.disabled)');
+        if (first) first.focus();
+      });
       const toggle = (wantOpen) => {
         renderMenu();
         closeAllMenus();
@@ -272,13 +326,29 @@ async function openEventViewer(opts = {}) {
 
   // ---------------- tree ----------------
   function treeData() {
-    const channelsAll = EV.channels || {};
+    const machine = App.machine;
+    let channelsAll = EV.channels || {};
+    let scoped = null;
+    if (machine && machine.files && machine.files.length) {
+      const ids = new Set(machine.files);
+      const files = (EV.files || []).filter((f) => ids.has(f.id));
+      scoped = files;
+      channelsAll = {};
+      files.forEach((f) => Object.entries(f.channels || {}).forEach(([c, n]) => {
+        channelsAll[c] = (channelsAll[c] || 0) + n;
+      }));
+    }
     const winLogs = ['Application', 'Security', 'System', 'Setup', 'ForwardedEvents'];
     const asChannels = Object.entries(channelsAll).filter(([c]) => !winLogs.includes(c));
     const node = (label, icon, type, extra, count, children) => ({ label, icon, type, extra, count, children });
     const saved = st.logs.map((l) => node(l.name, 'i-log', 'saved', { fileId: l.fileId }, l.meta.count));
+    const machineNodes = machine
+      ? [node('Máy: ' + machine.label + ' (' + (scoped || []).length + ' log)', 'i-eventvwr', 'machine',
+              {}, (scoped || []).reduce((a, f) => a + (f.count || 0), 0))]
+      : [];
     return [
       node('Event Viewer (Local)', 'i-eventvwr', 'root', {}, null, [
+        ...machineNodes,
         node('Custom Views', 'i-folder', 'folder', {}, null, [
           node('Administrative Events', 'i-log', 'levels', { levels: [1, 2, 3] }, null),
         ]),
@@ -292,7 +362,9 @@ async function openEventViewer(opts = {}) {
                     'i-log', 'channel', { channel: c }, n)))])]
             : []),
         node('Saved Logs', 'i-folder', 'folder', {}, null, saved),
-        node('EVTX dataset (278 files)', 'i-db', 'all', {}, EV.stats ? EV.stats.events : null),
+        machine
+          ? node('Toàn bộ dataset (' + ((EV.stats && EV.stats.files) || 278) + ' files)', 'i-db', 'all', {}, EV.stats ? EV.stats.events : null)
+          : node('EVTX dataset (' + ((EV.stats && EV.stats.files) || 278) + ' files)', 'i-db', 'all', {}, EV.stats ? EV.stats.events : null),
       ]),
     ];
   }
@@ -309,7 +381,10 @@ async function openEventViewer(opts = {}) {
           ${n.count != null ? `<span class="tcount">${n.count}</span>` : ''}`;
         n.key = n.key || (n.type + ':' + (n.extra.channel || n.extra.fileId || n.label));
         row.dataset.key = n.key;
+        row.title = n.label;
         row.onclick = () => { selectNode(n); };
+        row.setAttribute('role', 'treeitem');
+        kbdify(row);
         if (hasKids) row.querySelector('.tw').onclick = (e) => {
           e.stopPropagation();
           const ch = row.nextElementSibling;
@@ -383,8 +458,8 @@ async function openEventViewer(opts = {}) {
     const g2 = el('div', 'actions-group');
     g2.append(
       item('Event Properties…', () => st.sel && dlgEvent(st.sel), !st.sel),
-      item('Copy event message', () => st.sel && navigator.clipboard.writeText(msgText(st.sel)), !st.sel),
-      item('Copy event XML', () => st.sel && navigator.clipboard.writeText(buildXml(st.sel)), !st.sel),
+      item('Copy event message', () => st.sel && copyText(msgText(st.sel), 'message'), !st.sel),
+      item('Copy event XML', () => st.sel && copyText(buildXml(st.sel), 'XML'), !st.sel),
     );
     actions.append(head, g1, head2, g2);
   }
@@ -412,6 +487,8 @@ async function openEventViewer(opts = {}) {
       d.style.flex = '0 0 ' + c.w + 'px';
       if (c.sortable) {
         d.title = 'Sắp xếp theo ' + c.label;
+        d.setAttribute('role', 'columnheader');
+        kbdify(d);
         d.onclick = () => {
           if (st.filter.sortby === c.k) st.filter.sort = st.filter.sort === 'asc' ? 'desc' : 'asc';
           else { st.filter.sortby = c.k; st.filter.sort = 'asc'; }
@@ -477,7 +554,7 @@ async function openEventViewer(opts = {}) {
     status.innerHTML = `<span><b>Number of events:</b> ${st.total.toLocaleString()}</span>
       <span>${st.rows.length.toLocaleString()} loaded</span>
       <span><b>Filter:</b> ${bits.length ? esc(bits.join(' · ')) : 'none'}</span>
-      <span class="st-right">${esc(st.view.label || '')} · times shown in UTC+7</span>`;
+      <span class="st-right">${App.machine && !String(st.view.label || '').startsWith('Máy:') ? 'Máy: ' + esc(App.machine.label) + ' · ' : ''}${esc(st.view.label || '')} · times shown in UTC+7</span>`;
   }
 
   function rangeLabel(r) {
@@ -496,7 +573,9 @@ async function openEventViewer(opts = {}) {
     pvTabs.innerHTML = '';
     [['general', 'General'], ['details', 'Details']].forEach(([k, label]) => {
       const t = el('div', 'pv-tab' + (st.pvTab === k ? ' active' : ''), label);
+      t.setAttribute('role', 'tab');
       t.onclick = () => { st.pvTab = k; paintPvTabs(); renderPreview(); };
+      kbdify(t);
       pvTabs.appendChild(t);
     });
     if (st.sel) {
@@ -590,8 +669,11 @@ async function openEventViewer(opts = {}) {
       d.rawCount = (d.events || []).length;
       return d;
     }
+    const scope = (App.machine && App.machine.files && App.machine.files.length) ? App.machine.files : null;
     const body = {
-      files: st.view.type === 'channel' || st.view.type === 'provider' ? (App.caseFiles().length ? App.caseFiles() : null) : null,
+      files: st.view.type === 'channel' || st.view.type === 'provider'
+        ? (App.caseFiles().length ? App.caseFiles() : scope)
+        : scope,
       channel: st.view.channel || null,
       provider: f.prov || st.view.provider || null,
       eids: f.eids && f.eids.length ? f.eids : null,
@@ -683,6 +765,8 @@ async function openEventViewer(opts = {}) {
 
   // ---------------- dialogs ----------------
   function modal(title, contentNode, buttons, w = 620) {
+    /* Windows shows one dialog: a second Ctrl+F must not stack another */
+    $$('.overlay', body).forEach((o) => o.remove());
     const ov = el('div', 'overlay');
     const d = el('div', 'dialog');
     d.style.width = w + 'px';
@@ -699,6 +783,12 @@ async function openEventViewer(opts = {}) {
     ov.appendChild(d);
     ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
     d.querySelector('.dclose').onclick = () => ov.remove();
+    /* Enter in a text field = the default (primary) button */
+    d.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !e.target.matches('input[type=text],input:not([type])')) return;
+      const primary = d.querySelector('.dfoot .btn.primary');
+      if (primary) { e.preventDefault(); primary.click(); }
+    });
     body.appendChild(ov);
     return ov;
   }
@@ -772,7 +862,7 @@ async function openEventViewer(opts = {}) {
     }
 
     ov = modal('Event Properties', wrap, [
-      ['Copy', () => { navigator.clipboard.writeText(propsText(cur)); WM.toast('Đã copy message + field của event.'); return false; }],
+      ['Copy', () => { copyText(propsText(cur), 'message + field của event'); return false; }],
       ['◀ Previous', () => { step(-1); return false; }],
       ['Next ▶', () => { step(1); return false; }],
       ['Close', null, true],
@@ -1080,10 +1170,23 @@ async function openEventViewer(opts = {}) {
   };
   document.addEventListener('keydown', EV._keyHandler);
 
-  EV.instances.ev = { openFile, reload, applyQ, body, findNext };
+  if (EV._escHandler) document.removeEventListener('keydown', EV._escHandler, true);
+  EV._escHandler = (e) => {
+    if (e.key !== 'Escape') return;
+    const w = WM.get('ev');
+    if (!w || !w.body.contains(body)) return;
+    const ovs = $$('.overlay', body);
+    if (!ovs.length) { if (typeof closeAllMenus === 'function') closeAllMenus(); return; }
+    ovs[ovs.length - 1].remove();
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  document.addEventListener('keydown', EV._escHandler, true);
+
+  EV.instances.ev = { openFile, reload, applyQ, body, findNext, resync: () => { renderTree(); reload(); } };
 
   const win = WM.create({
-    id: 'ev', title: 'Event Viewer', icon: 'i-eventvwr', w: Math.min(1380, window.innerWidth - 40),
+    id: 'ev', title: 'Event Viewer', icon: 'i-eventvwr', domain: 'evtx', w: Math.min(1380, window.innerWidth - 40),
     h: Math.min(790, window.innerHeight - 72), x: 32, y: 12, body,
   });
   if (opts.fileId != null) openFile(opts.fileId, opts.q);

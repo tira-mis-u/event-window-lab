@@ -33,7 +33,7 @@ async def boot(p, w=1440, h=900, tag=""):
     pg.errors = []
     pg.on("pageerror", lambda e: pg.errors.append(str(e)))
     pg.on("console", lambda m: pg.errors.append("console: " + m.text) if m.type == "error" else None)
-    await pg.goto(f"{BASE}/?audit2={tag or int(time.time())}", wait_until="networkidle")
+    await pg.goto(f"{BASE}/?start=0&audit2={tag or int(time.time())}", wait_until="networkidle")
     await pg.wait_for_timeout(2200)
     return b, pg
 

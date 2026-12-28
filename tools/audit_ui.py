@@ -7,7 +7,7 @@ Usage: python3 tools/audit_ui.py [--shot]
 import asyncio, json, sys
 from playwright.async_api import async_playwright
 
-URL = "http://localhost:8099/"
+URL = "http://localhost:8099/?start=0"
 SHOT = "--shot" in sys.argv
 OUT = "/home/user/lab/tools/audit"
 
